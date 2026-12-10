@@ -12,15 +12,13 @@ sementara tersedia di Old Data untuk restore atau hapus permanen. Penghapusan
 permanen ditolak jika akun masih terkait data lain. URL /hrd-accounts diarahkan
 ke tab HRD. Pengelolaan akun tetap hanya oleh Owner/Admin.
 
-Setelah login, HRD diarahkan ke /hrd. Menu HRD hanya berisi halaman awal serta
-Data Pegawai dan Pendaftaran Wajah jika fitur wajah cabang aktif. HRD dapat
-mengelola pegawai, tanggal lahir, dan contoh wajah pada cabang login, dengan
-pembatasan pegawai aktif dan feature flag yang sama seperti Owner/Admin.
+Setelah login, HRD diarahkan ke /hrd. Jika Absensi Pegawai aktif untuk cabang
+login, HRD dapat membuka Data Pegawai dan menu absensi sesuai izin role.
 
 HRD bukan Admin. isAdmin tetap hanya untuk OWNER/ADMIN. Middleware web membatasi
 HRD menggunakan daftar nama route yang diizinkan sehingga menu member, keuangan,
-POS, staff/login lain, secret-branch-store, perubahan cabang, dan perangkat
-absensi ditolak meskipun URL diketik langsung. Perangkat tetap khusus Owner.
+POS, staff/login lain, secret-branch-store, dan perubahan cabang ditolak
+meskipun URL diketik langsung, sesuai izin yang diberikan Owner.
 Mengunjungi / mengarahkan HRD ke /hrd dan tidak membuka dashboard keuangan.
 HRD tetap dapat logout atau membuka halaman awal saat fitur cabang dinonaktifkan.
 
@@ -53,7 +51,7 @@ aplikasi. Tidak ada perubahan database, Python, atau aplikasi kiosk absensi.
 ## Pengaturan akses role
 
 Owner dapat membatasi fitur HRD melalui Pengaturan Akses Role
-(`/role-feature-access`) per cabang. Pengaturan awal tetap pegawai/enrollment;
+(`/role-feature-access`) per cabang. Pengaturan awal mencakup data pegawai dan absensi;
 Owner juga dapat memberi akses Revenue jika visibilitas Revenue cabang
 mengizinkan HRD. Menu dan URL langsung mengikuti izin tersebut. Lihat
 ROLE-FEATURE-ACCESS.md untuk SQL dan batas akses khusus yang tetap berlaku.

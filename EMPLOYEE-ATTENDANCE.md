@@ -5,18 +5,16 @@ Pengaturan berada di Master melalui menu bertingkat **Staff**:
 - Staff List
 - Attendance: Employees (`/employees`), Schedules (`/employee-schedules`),
   Day Off (`/employee-leaves`), Attendance Report (`/employee-attendance`).
-- Attendance Setting: Perangkat absensi (`/attendance-device`, Owner saja),
-  Shift template (`/employee-shifts`), Kategori Jabatan (`/employee-positions`).
+- Attendance Setting: Shift template (`/employee-shifts`), Kategori Jabatan
+  (`/employee-positions`).
 
-Pendaftaran wajah dibuka dari **Employees ? Detail ? Pendaftaran Wajah**.
-Link membawa pegawai yang dipilih langsung ke halaman enrollment, dengan validasi
-pegawai aktif/cabang dan izin enrollment. Tidak ada menu enrollment terpisah di sidebar.
-Face Attendance tetap memakai aktivasi perangkat dan pengenalan wajah yang sudah ada.
+Mesin melakukan pendaftaran dan pengenalan wajah. Log masuk/pulang dikirim ke
+Master melalui [ADMS](ADMS-ATTENDANCE.md).
 
 ## Pemasangan
 
-Deploy perubahan Master **dan** repositori face-attendance. Keduanya harus menunjuk
-database FACE yang sama. Jalankan satu kali SQL
+Untuk menyiapkan tabel shift dan izin pada instalasi dengan database absensi,
+jalankan satu kali SQL
 `database/sql/2026_11_14_employee_attendance_management.sql` pada database tersebut,
 atau migration baru dari Master:
 
@@ -25,13 +23,11 @@ php artisan migrate --path=database/migrations/2026_11_14_000001_create_employee
 php artisan optimize:clear
 ```
 
-Pada aplikasi `face-attendance/laravel`, jalankan `php artisan migrate --force`
-dan `php artisan optimize:clear`. Migration kedua aplikasi idempotent: tabel/kolom
-yang telah dibuat SQL atau aplikasi lain dilewati. Jangan mengulang ALTER mentah.
+Migration melewati tabel/kolom yang sudah tersedia. Jangan mengulang ALTER mentah.
 Migration Master memakai koneksi `face_enrollment`, bukan koneksi database default.
 Tidak ada perubahan atau pemindahan profil wajah dan foto audit.
 
-Samakan `ATTENDANCE_TIMEZONE=Asia/Jakarta` pada kedua aplikasi (default WIB).
+Gunakan `ATTENDANCE_TIMEZONE=Asia/Jakarta` di Master (default WIB).
 Gunakan zona waktu cabang yang sama untuk seluruh perangkat dan penjadwalan;
 belum ada zona waktu berbeda per cabang. Sebaiknya samakan `APP_TIMEZONE` juga.
 Data historis tanpa jadwal tetap tampil dengan nilai keterlambatan nol;
@@ -47,9 +43,12 @@ tidak ada perhitungan ulang atau rekonstruksi jadwal lama.
    Bulk bersifat atomik: konflik satu pegawai/tanggal membatalkan seluruh kiriman.
    Jadwal malam tidak boleh tumpang tindih dengan shift hari berikutnya.
 4. Jadwal menyimpan nama/jam/toleransi template saat dibuat. Edit/nonaktifkan template
-   tidak mengubah jadwal lama. Untuk mengganti jadwal, hapus lalu buat ulang.
-   Jadwal yang sudah memiliki absensi dikunci; template yang dipakai tidak bisa
-   dihapus, tetapi bisa dinonaktifkan. Pegawai mobile dapat dijadwalkan dari cabang
+   tidak mengubah jadwal lama. Gunakan **Ganti Shift** pada daftar jadwal atau
+   pilih tanggal di kalender pegawai. Shift bekerja bisa ditambah atau diganti
+   setelah pegawai absen. Jam scan dan tanggal kerja tetap, sementara rekap
+   menghitung ulang keterlambatan dan pulang awal. Jadwal yang sudah dipakai
+   absen tidak dapat dihapus atau diubah menjadi Libur. Template yang dipakai
+   bisa dinonaktifkan. Pegawai mobile dapat dijadwalkan dari cabang
    mana pun dan tetap boleh absen pada perangkat cabang lain.
 5. Pegawai selfie untuk masuk/pulang. Waktu dari server. Absen masuk tersedia
    mulai 4 jam sebelum shift hingga akhir shift. Setelah toleransi, menit
@@ -81,7 +80,7 @@ Empat fitur baru dapat diatur terpisah pada `/role-feature-access`:
 Template Shift (CRUD), Jadwal Shift (Create/Read/Delete), Izin & Cuti
 (Create/Read/Update; Update berarti keputusan pengajuan), Rekap (Read termasuk CSV, Delete untuk hapus absensi).
 Default Owner, Admin, HRD. Role lain perlu grant eksplisit.
-Semua mengikuti switch `face_enrollment_enabled` yang sudah ada di Secret Branch Store;
+Semua mengikuti pengaturan **Absensi Pegawai** di Secret Branch Store (`face_enrollment_enabled`);
 jika mati, fitur tidak muncul di pengaturan role/menu dan endpoint ditolak.
 
 ### Menghapus absensi
@@ -149,8 +148,9 @@ alasan. Pengajuan berstatus pending dan mengikuti persetujuan Day Off yang sudah
 Tanggal terpisah dikelompokkan menjadi rentang berurutan saja: memilih 1, 2, 5
 membuat pengajuan 1–2 dan 5, tanpa memasukkan tanggal 3–4.
 
-Tanggal yang sudah memiliki absensi, pengajuan pending/approved, atau jadwal cabang
-lain dikunci. Pegawai nonaktif hanya bisa dilihat. Scope pegawai tetap mengikuti
+Tanggal yang sudah memiliki absensi hanya bisa dipilih untuk shift bekerja.
+Pengajuan pending/approved dan jadwal cabang lain tetap mengunci tanggal.
+Pegawai nonaktif hanya bisa dilihat. Scope pegawai tetap mengikuti
 cabang login atau all_branch. Semua endpoint mengikuti pengaktifan fitur wajah cabang.
 Link dan kalender hanya memerlukan Read Jadwal Shift; pilihan aksi mengikuti grant
 masing-masing, tanpa menambah izin role secara otomatis.

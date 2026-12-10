@@ -1,5 +1,7 @@
 # Pendaftaran wajah di aplikasi master
 
+> Arsip sistem kamera lama. Untuk integrasi mesin absensi saat ini, lihat [ADMS-ATTENDANCE.md](ADMS-ATTENDANCE.md).
+
 > Pendaftaran sekarang mendukung sampai 5 contoh wajah per pegawai dengan pemeriksaan kualitas. Lihat [FACE-SAMPLES.md](FACE-SAMPLES.md) untuk SQL dan deployment. Penjelasan penggantian satu embedding di bawah merupakan perilaku lama.
 
 > Sumber identitas absensi sekarang adalah tabel `employees`, terpisah dari user/trainer. Lihat [EMPLOYEES.md](EMPLOYEES.md) untuk SQL manual dan langkah perpindahan. Penjelasan sinkronisasi user di bagian historis sudah tidak berlaku.

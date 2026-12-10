@@ -54,7 +54,7 @@ class RoleFeatureAccessTest extends TestCase
         $this->actingAs($this->actor('OWNER'))->get('/role-feature-access')->assertOk()->assertSee('Pengaturan Akses Role')->assertSee('permissions[HRD][employees]',false);
         $this->put('/role-feature-access',['branch_store_id'=>2,'permissions'=>['ADMIN'=>['staff'=>1],'HRD'=>['employees'=>1]]])->assertRedirect(route('role-feature-access.index'));
         $this->assertTrue((bool)DB::table('role_feature_permissions')->where('role','HRD')->where('feature_key','employees')->value('is_allowed'));
-        $this->assertFalse((bool)DB::table('role_feature_permissions')->where('role','HRD')->where('feature_key','enrollment')->value('is_allowed'));
+        $this->assertDatabaseMissing('role_feature_permissions',['role'=>'HRD','feature_key'=>'enrollment']);
         $this->assertEquals(0,DB::table('role_feature_permissions')->where('branch_store_id',2)->count());
     }
     public function test_feature_denial_blocks_direct_reads_writes_aliases_and_hides_menu(): void
@@ -64,9 +64,9 @@ class RoleFeatureAccessTest extends TestCase
         foreach(['/staff','/old-staff','/hrd-accounts','/finance-accounts','/administrator/1/edit'] as $url) $this->get($url)->assertForbidden();
         $this->post('/customer-service',[])->assertForbidden();$this->delete('/finance-accounts/1')->assertForbidden();
         // A role home does not require the disabled operational tables to exist.
-        $this->actingAs($this->actor('HRD'));$this->allow('HRD','employees',false);$this->allow('HRD','enrollment',false);
-        $this->get('/hrd')->assertOk()->assertDontSee('href="'.route('employees.index').'"',false)->assertDontSee('href="'.route('face-enrollment.index').'"',false);
-        $this->get('/employees')->assertForbidden();$this->post('/enroll',[])->assertForbidden();
+        $this->actingAs($this->actor('HRD'));$this->allow('HRD','employees',false);
+        $this->get('/hrd')->assertOk()->assertDontSee('href="'.route('employees.index').'"',false);
+        $this->get('/employees')->assertForbidden();
     }
     public function test_another_branch_and_owner_keep_access_and_owner_cannot_be_locked_out(): void
     {
@@ -92,7 +92,6 @@ class RoleFeatureAccessTest extends TestCase
         $this->actingAs($actor)->get('/revenue-report')->assertForbidden();
         $this->get('/revenue-report?pdf=1&view=summary')->assertForbidden();
         $this->get('/revenue-report?pdf=1&view=detail')->assertForbidden();
-        $this->get('/attendance-device')->assertForbidden();
         $this->get('/secret-branch-store')->assertForbidden();
         // Defaults deny grants for account management, even with manually inserted rows.
         $this->allow('HRD','staff',true);$this->get('/staff')->assertForbidden();
@@ -127,7 +126,6 @@ class RoleFeatureAccessTest extends TestCase
         $this->get('/employees/2/edit')->assertNotFound();
         $this->post('/employees',['employee_code'=>'NEW','full_name'=>'New employee','is_active'=>1,'branch_store_id'=>2])->assertRedirect(route('employees.index'));
         $this->assertEquals(1,DB::connection('face_enrollment')->table('employees')->where('employee_code','NEW')->value('branch_store_id'));
-        $this->post('/enroll',[])->assertForbidden();
     }
     public function test_revoked_membership_permission_also_blocks_creation_aliases_and_gate_api(): void
     {
@@ -193,7 +191,7 @@ class RoleFeatureAccessTest extends TestCase
         $this->allow('ADMIN','pos_inventory',true);
         $this->actingAs($this->actor('OWNER'));
         $response=$this->get('/role-feature-access')->assertOk()->assertSee('permissions[ADMIN][members]',false);
-        foreach(['tip_tap_transfer','pos_sales','pos_inventory','employees','enrollment','pt_free'] as $feature) {
+        foreach(['tip_tap_transfer','pos_sales','pos_inventory','employees','pt_free'] as $feature) {
             $response->assertDontSee('permissions[ADMIN]['.$feature.']',false);
             $this->put('/role-feature-access',['permissions'=>['ADMIN'=>[$feature=>1]]])->assertSessionHasErrors();
         }
@@ -243,7 +241,7 @@ class RoleFeatureAccessTest extends TestCase
         $this->actingAs($this->actor('OWNER'));
         $response=$this->get('/role-feature-access')->assertOk();
         $grants=[];
-        foreach(['tip_tap_transfer','pos_sales','pos_inventory','employees','enrollment','pt_free'] as $feature) {
+        foreach(['tip_tap_transfer','pos_sales','pos_inventory','employees','pt_free'] as $feature) {
             $response->assertSee('permissions[ADMIN]['.$feature.']',false);
             $grants[$feature]=1;
         }
@@ -439,7 +437,6 @@ class RoleFeatureAccessTest extends TestCase
             $this->assertSoftDeleted('users',['id'=>$created->id]);
             $this->get('/role-feature-access')->assertForbidden();
             $this->get('/secret-branch-store')->assertForbidden();
-            $this->get('/attendance-device')->assertForbidden();
             $this->actingAs($owner)->put('/role-feature-access',['permissions'=>[]])->assertSessionHasNoErrors()->assertRedirect();
             $this->actingAs($actor)->get('/staff')->assertForbidden();
         }
@@ -481,7 +478,7 @@ class RoleFeatureAccessTest extends TestCase
         foreach(app('router')->getRoutes() as $route) {
             if (!in_array('admin',$route->middleware(),true)) continue;
             $name=$route->getName() ?? '';
-            if (in_array($name,['hrd.home','finance.home'],true) || \Illuminate\Support\Str::is(['attendance-device.*','role-feature-access.*','secret-branch-store.*'],$name)) continue;
+            if (in_array($name,['hrd.home','finance.home'],true) || \Illuminate\Support\Str::is(['role-feature-access.*','secret-branch-store.*'],$name)) continue;
             $this->assertArrayHasKey($access->featureForRoute($route),\App\Support\RoleFeatureAccess::features(),$route->uri());
         }
         foreach(['member-package.index'=>'packages','trainer-package.index'=>'packages','revenue-report.index'=>'revenue','report-member-pt-checkin'=>'reports','members.store-membership'=>'membership','trainer-session.move-branch'=>'pt','pos-sales.void'=>'pos_inventory','tip-tap-transfer.index'=>'tip_tap_transfer','tip-tap-transfer.export'=>'tip_tap_transfer'] as $name=>$feature) {

@@ -1,0 +1,56 @@
+.attendance-timing-late {
+    --attendance-fill: #fde9e8;
+    --attendance-ink: #89232a;
+}
+
+.attendance-timing-early {
+    --attendance-fill: #fff2c5;
+    --attendance-ink: #735000;
+}
+
+.attendance-timing-on-time {
+    --attendance-fill: #e1f5e8;
+    --attendance-ink: #176040;
+}
+
+.attendance-timing-late-early {
+    --attendance-fill: #efe4fa;
+    --attendance-ink: #61338a;
+}
+
+.table .attendance-timing-row > td,
+[data-theme-version="dark"] .table .attendance-timing-row > td {
+    background-color: var(--attendance-fill);
+    color: var(--attendance-ink);
+}
+
+.attendance-timing-label {
+    display: inline-block;
+    padding: 3px 8px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    background-color: var(--attendance-fill);
+    color: var(--attendance-ink);
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+[data-theme-version="dark"] .attendance-timing-late {
+    --attendance-fill: #4b2529;
+    --attendance-ink: #ffc0bf;
+}
+
+[data-theme-version="dark"] .attendance-timing-early {
+    --attendance-fill: #47391e;
+    --attendance-ink: #ffe293;
+}
+
+[data-theme-version="dark"] .attendance-timing-on-time {
+    --attendance-fill: #1f3f33;
+    --attendance-ink: #acf0c8;
+}
+
+[data-theme-version="dark"] .attendance-timing-late-early {
+    --attendance-fill: #3e2b52;
+    --attendance-ink: #e4c8ff;
+}

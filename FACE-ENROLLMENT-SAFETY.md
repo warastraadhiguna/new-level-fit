@@ -1,5 +1,7 @@
 # Enrollment identity checks
 
+> Historical browser enrollment reference. Current device integration: [ADMS-ATTENDANCE.md](ADMS-ATTENDANCE.md).
+
 No migration is needed. Deploy together with Face Attendance's three-frame checks.
 
 Enrollment checks the submitted embedding against active employees whose branch access

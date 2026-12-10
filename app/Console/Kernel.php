@@ -15,6 +15,10 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
+        if (config('face.adms_bridge_token') || config('face.adms_device_tokens')) {
+            $schedule->command('attendance:adms import')->everyMinute()->withoutOverlapping();
+        }
+
         $schedule->command('gym:auto-checkout')
             ->dailyAt('23:59')
             ->timezone('Asia/Jakarta')

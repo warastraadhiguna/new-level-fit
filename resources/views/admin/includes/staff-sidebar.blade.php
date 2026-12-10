@@ -2,21 +2,20 @@
     $staffAccess=app(\App\Support\RoleFeatureAccess::class);
     $staffUser=Auth::user();
     $staffListVisible=$staffAccess->allowsRoute($staffUser,'staff.index');
-    $attendanceMenuActive=request()->routeIs('employees.*','employee-schedules.*','employee-leaves.*','employee-attendance.*','face-enrollment.*');
-    $attendanceSettingActive=request()->routeIs('attendance-device.*','employee-shifts.*','employee-positions.*');
+    $attendanceMenuActive=request()->routeIs('employees.*','employee-schedules.*','employee-leaves.*','employee-attendance.*');
+    $attendanceSettingActive=request()->routeIs('employee-shifts.*','employee-positions.*');
     $staffMenuActive=$attendanceMenuActive || $attendanceSettingActive || request()->routeIs('staff.*');
     $attendanceLinks=collect([
         'employees.index'=>'Employees',
         'employee-schedules.index'=>'Schedules',
         'employee-leaves.index'=>'Day Off',
         'employee-attendance.report'=>'Attendance Report',
+        'employee-attendance.device-logs'=>'Log Mesin ADMS',
     ])->filter(fn($label,$route)=>$staffAccess->allowsRoute($staffUser,$route));
     $attendanceSettingLinks=collect([
-        'attendance-device.index'=>'Perangkat absensi',
         'employee-shifts.index'=>'Shift template',
         'employee-positions.index'=>'Kategori Jabatan',
-    ])->filter(fn($label,$route)=>$staffAccess->allowsRoute($staffUser,$route)
-        && ($route!=='attendance-device.index' || ($staffUser->isOwner() && optional($staffUser->branchStore)->face_enrollment_enabled)));
+    ])->filter(fn($label,$route)=>$staffAccess->allowsRoute($staffUser,$route));
 @endphp
 @if($staffListVisible || $attendanceLinks->isNotEmpty() || $attendanceSettingLinks->isNotEmpty())
 <li class="staff-navigation {{ $staffMenuActive ? 'mm-active':'' }}">

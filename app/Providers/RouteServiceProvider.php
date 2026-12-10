@@ -38,6 +38,8 @@ class RouteServiceProvider extends ServiceProvider
         $this->configureRateLimiting();
 
         $this->routes(function () {
+            Route::group([], base_path('routes/adms.php'));
+
             Route::prefix('api')
                 ->middleware('api')
                 ->namespace($this->namespace)

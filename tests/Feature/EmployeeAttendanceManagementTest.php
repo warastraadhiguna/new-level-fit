@@ -23,7 +23,7 @@ class EmployeeAttendanceManagementTest extends TestCase
             require_once database_path('migrations/'.$file);(new $class)->up();
         }
         Schema::create('face_attendance_records',function(Blueprint $t) {
-            $t->id();$t->unsignedBigInteger('employee_id');$t->unsignedInteger('branch_store_id');$t->string('type');$t->date('attendance_date');$t->dateTime('attended_at');
+            $t->id();$t->unsignedBigInteger('employee_id');$t->unsignedInteger('branch_store_id');$t->string('type');$t->date('attendance_date');$t->dateTime('attended_at');$t->timestamps();
         });
         $migration=require database_path('migrations/2026_11_14_000001_create_employee_attendance_management.php');$migration->up();$migration->up();
         Employee::create(['id'=>1,'employee_code'=>'EMP1','full_name'=>'Andi','is_active'=>true,'branch_store_id'=>1]);
@@ -81,7 +81,8 @@ class EmployeeAttendanceManagementTest extends TestCase
         DB::table('face_attendance_employees')->insert(['id'=>1,'source_employee_id'=>1,'employee_code'=>'EMP1','name'=>'Andi','department'=>'CS']);
         DB::table('face_attendance_records')->insert(['employee_id'=>1,'branch_store_id'=>1,'type'=>'check_in','attended_at'=>'2026-11-13 06:10:00','attendance_date'=>'2026-11-13']);
         $this->postJson('/employee-leaves',$data)->assertStatus(422);
-        $id=$this->template();$this->postJson('/employee-schedules',$this->schedule($id))->assertStatus(422);
+        $id=$this->template();$this->post('/employee-schedules',$this->schedule($id,['is_day_off'=>1]))->assertSessionHasErrors('attendance');
+        $this->post('/employee-schedules',$this->schedule($id))->assertSessionHasNoErrors();
     }
     public function test_recap_absence_leave_unscheduled_and_csv(): void
     {
@@ -105,6 +106,85 @@ class EmployeeAttendanceManagementTest extends TestCase
         $u=$this->actor();$u->branchStore->face_enrollment_enabled=false;
         $this->actingAs($u)->get('/employee-attendance')->assertNotFound();
         $this->post('/employee-shifts',['name'=>'Denied'])->assertNotFound();
+    }
+
+    public function test_owner_keeps_shift_navigation_without_legacy_phone_or_camera_pages(): void
+    {
+        $this->actingAs($this->actor())->view('admin.includes.sidebar')
+            ->assertSee('Shift template')->assertSee('Kategori Jabatan')->assertSee('Attendance Report')
+            ->assertDontSee('Perangkat absensi')->assertDontSee('/attendance-device');
+
+        foreach (['/attendance-device','/enroll','/enroll/samples'] as $url) {
+            $this->get($url)->assertNotFound();
+        }
+        foreach (['/attendance-device/pair','/attendance-device/revoke','/enroll'] as $url) {
+            $this->post($url)->assertNotFound();
+        }
+    }
+
+    public function test_device_logs_show_only_selected_date_pin_and_login_branch(): void
+    {
+        $migration = require database_path('migrations/2026_12_07_000001_create_adms_attendance_tables.php');
+        $migration->up();
+        foreach ([1 => 'LOCAL-MACHINE', 2 => 'OTHER-MACHINE'] as $branch => $serial) {
+            DB::table('adms_devices')->insert([
+                'id' => $branch, 'serial' => $serial, 'branch_store_id' => $branch,
+                'source_ip' => '192.168.100.20'.$branch, 'accept_from' => '2026-12-07 00:00:00',
+            ]);
+        }
+        foreach ([
+            [1, '01', '2026-12-08 11:04:39', 0],
+            [1, '01', '2026-12-08 17:01:38', 1],
+            [1, '1', '2026-12-08 12:33:21', 0],
+            [1, '01', '2026-12-07 14:55:22', 0],
+            [2, '01', '2026-12-08 16:33:21', 0],
+        ] as [$device, $pin, $time, $state]) {
+            DB::table('adms_punches')->insert([
+                'device_id' => $device, 'pin' => $pin, 'punched_at' => $time, 'punch_state' => $state,
+            ]);
+        }
+
+        $url = '/employee-attendance/device-logs?date=2026-12-08&pin=01&branch_store_id=2';
+        $this->get($url)->assertRedirect(route('login'));
+        $this->actingAs($this->actor('CS'))->get($url)->assertForbidden();
+        $this->actingAs($this->actor())->get($url)->assertOk()
+            ->assertSee('Log Mesin ADMS')->assertSee('LOCAL-MACHINE')->assertSee('Menunggu impor')->assertSee('Andi')
+            ->assertSee('08/12/2026 11:04:39')->assertSee('08/12/2026 17:01:38')
+            ->assertDontSee('OTHER-MACHINE')->assertDontSee('12:33:21')->assertDontSee('14:55:22')->assertDontSee('16:33:21');
+        $this->assertDatabaseCount('face_attendance_records', 0);
+    }
+
+    public function test_device_logs_display_employee_names_independently_of_import_status(): void
+    {
+        (require database_path('migrations/2026_12_07_000001_create_adms_attendance_tables.php'))->up();
+        DB::table('adms_devices')->insert([
+            'id'=>1,'serial'=>'LOCAL-MACHINE','branch_store_id'=>1,'source_ip'=>'192.168.100.201',
+            'accept_from'=>'2026-12-07 00:00:00',
+        ]);
+        Employee::create(['employee_code'=>'DELETED','full_name'=>'Deleted Employee','branch_store_id'=>1])->delete();
+        Employee::create(['employee_code'=>'INACTIVE','full_name'=>'Inactive Employee','branch_store_id'=>1,'is_active'=>false]);
+        Employee::create(['employee_code'=>'CONFLICT','full_name'=>'Ambiguous Employee','branch_store_id'=>1]);
+
+        foreach ([
+            ['01','missing_check_in'],['1','duplicate_or_open_shift'],['2','employee_unavailable'],
+            ['3','employee_unavailable'],['4','employee_unavailable'],['5','employee_id_conflict'],['999','pending'],
+        ] as $index=>[$pin,$result]) {
+            DB::table('adms_punches')->insert([
+                'device_id'=>1,'pin'=>$pin,'punched_at'=>'2026-12-08 11:04:0'.$index,'punch_state'=>1,'result'=>$result,
+            ]);
+        }
+
+        $response=$this->actingAs($this->actor())->get('/employee-attendance/device-logs?date=2026-12-08')->assertOk()
+            ->assertSee('Dihapus sementara')->assertSee('Nonaktif')->assertSee('ID pegawai belum ditemukan')
+            ->assertDontSee('Ambiguous Employee');
+        $logs=$response->viewData('logs')->getCollection()->keyBy('pin');
+        $this->assertSame('Andi',$logs['01']->full_name);
+        $this->assertSame('Andi',$logs['1']->full_name);
+        $this->assertNull($logs['2']->full_name);
+        $this->assertSame('Deleted Employee',$logs['3']->full_name);
+        $this->assertSame('Inactive Employee',$logs['4']->full_name);
+        $this->assertNull($logs['5']->full_name);
+        $this->assertDatabaseCount('face_attendance_records',0);
     }
 
     public function test_granular_permissions_prevent_review_and_branch_switch_hides_features(): void
@@ -270,10 +350,41 @@ class EmployeeAttendanceManagementTest extends TestCase
         $this->postJson('/employee-leaves/employee/1',array_merge($this->calendarData(['2026-11-06'],'sakit'),['note'=>'']))->assertStatus(422);
         $this->assertDatabaseCount('employee_attendance_leaves',2);
     }
+
+    public function test_calendar_displays_attendance_details_and_colors_only_with_report_access(): void
+    {
+        foreach ([
+            '2026-11-10'=>[12,0,'late'],
+            '2026-11-11'=>[0,18,'early'],
+            '2026-11-12'=>[0,0,'on-time'],
+            '2026-11-13'=>[15,27,'late-early'],
+        ] as $date=>[$late,$early,$timing]) {
+            [$in,$out]=$this->attendanceRecords(1,$date);
+            $scheduled=['scheduled_start'=>$date.' 06:00:00','scheduled_end'=>$date.' 13:00:00'];
+            DB::table('face_attendance_records')->where('id',$in)->update($scheduled+['late_minutes'=>$late]);
+            DB::table('face_attendance_records')->where('id',$out)->update($scheduled+['early_leave_minutes'=>$early]);
+        }
+
+        $url='/employee-schedules/employee/1?month=2026-11';
+        $response=$this->actingAs($this->actor())->get($url)->assertOk()
+            ->assertSee('Merah: Terlambat')->assertSee('Kuning: Pulang awal')
+            ->assertSee('Hijau: Masuk dan pulang sesuai shift')->assertSee('Ungu: Terlambat dan pulang awal')
+            ->assertSee('2026-11-13 06:00:00')->assertSee('2026-11-13 13:00:00')
+            ->assertSee('Terlambat 15 menit')->assertSee('Pulang awal 27 menit');
+        $days=collect($response->viewData('days'))->keyBy('date');
+        $this->assertSame(['late','early','on-time','late-early'], $days->slice(9,4)->pluck('timing')->all());
+
+        DB::table('role_feature_permissions')->insert([
+            'branch_store_id'=>1,'role'=>'CS','feature_key'=>'attendance_schedules','is_allowed'=>1,'can_read'=>1,
+        ]);
+        $this->actingAs($this->actor('CS'))->get($url)->assertOk()->assertSee('Sudah absen')
+            ->assertDontSee('Keterangan warna')->assertDontSee('2026-11-13 06:00:00')->assertDontSee('Pulang awal 27 menit');
+    }
     public function test_calendar_batch_is_atomic_for_attendance_foreign_branch_and_night_overlap(): void
     {
         $template=$this->template();$this->attendanceRecords();
-        $this->postJson('/employee-schedules/employee/1',$this->calendarData(['2026-11-12','2026-11-13'],'shift',$template))->assertStatus(422);
+        $this->postJson('/employee-schedules/employee/1',$this->calendarData(['2026-11-12','2026-11-13'],'libur'))->assertStatus(422);
+        $this->postJson('/employee-leaves/employee/1',$this->calendarData(['2026-11-13'],'izin'))->assertStatus(422);
         $this->assertDatabaseCount('employee_shift_schedules',0);
         Employee::find(1)->update(['all_branch'=>true]);
         $this->actingAs($this->actor('OWNER',2))->post('/employee-schedules/employee/1',$this->calendarData(['2026-11-15'],'libur'))->assertSessionHasNoErrors();
@@ -302,5 +413,35 @@ class EmployeeAttendanceManagementTest extends TestCase
         $actor=$this->actor();$actor->branchStore->face_enrollment_enabled=false;
         $this->actingAs($actor)->get('/employee-schedules/employee/1')->assertNotFound();
         $this->postJson('/employee-schedules/employee/1',$this->calendarData(['2026-11-02'],'libur'))->assertNotFound();
+    }
+
+    public function test_adding_and_replacing_a_shift_after_attendance_recalculates_the_report(): void
+    {
+        $date='2026-11-13';
+        $template=$this->template('06:00','14:00');
+        [$in,$out]=$this->attendanceRecords();
+        DB::table('face_attendance_records')->where('id',$in)->update(['attended_at'=>$date.' 06:20:00']);
+
+        $this->post('/employee-schedules',$this->schedule($template))->assertSessionHasNoErrors();
+        $id=DB::table('employee_shift_schedules')->value('id');
+        $this->assertDatabaseHas('face_attendance_records',['id'=>$in,'schedule_id'=>$id,'late_minutes'=>15]);
+        $this->assertDatabaseHas('face_attendance_records',['id'=>$out,'schedule_id'=>$id,'early_leave_minutes'=>60]);
+
+        $calendar=route('employee-schedules.calendar',[1,'month'=>'2026-11','date'=>$date]);
+        $this->get('/employee-schedules?from='.$date.'&to='.$date)->assertOk()->assertSee('Ganti Shift')->assertSee($calendar);
+        $days=collect($this->get($calendar)->assertOk()->viewData('days'))->keyBy('date');
+        $this->assertTrue($days[$date]['recorded']);
+        $this->assertFalse($days[$date]['shift_locked']);
+
+        $corrected=$this->template('07:00','13:00');
+        $this->post('/employee-schedules/employee/1',$this->calendarData([$date],'shift',$corrected))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('employee_shift_schedules',['id'=>$id,'template_id'=>$corrected]);
+        $this->assertDatabaseHas('face_attendance_records',['id'=>$in,'schedule_id'=>$id,'late_minutes'=>0,
+            'scheduled_start'=>$date.' 07:00:00','attendance_date'=>$date,'attended_at'=>$date.' 06:20:00']);
+        $this->assertDatabaseHas('face_attendance_records',['id'=>$out,'schedule_id'=>$id,'early_leave_minutes'=>0,
+            'scheduled_end'=>$date.' 13:00:00','attendance_date'=>$date,'attended_at'=>$date.' 13:00:00']);
+        [$row]=app(EmployeeAttendanceReport::class)->rows(Employee::whereKey(1)->get(),1,$date,$date);
+        $this->assertSame('Hadir',$row['status']);
+        $this->assertSame(400,$row['work_minutes']);
     }
 }

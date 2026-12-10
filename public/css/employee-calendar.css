@@ -8,4 +8,7 @@
 .calendar-day.is-locked{background:#f5f5f8;cursor:default}
 .calendar-shift,.calendar-leave{display:block;padding:3px 5px;border-radius:4px;font-size:11px;line-height:1.4}
 .calendar-shift.is-work{background:#ddf6ed;color:#14674a}.calendar-shift.is-off{background:#e2efff;color:#24558c}.calendar-leave{background:#fff1d4;color:#805711}
+.employee-calendar-region{overflow-x:auto}
+.calendar-day[class*="attendance-timing-"]{background:var(--attendance-fill);color:var(--attendance-ink)}
 @media(max-width:575.98px){.employee-calendar{gap:3px}.calendar-day{padding:5px;min-height:105px}.calendar-day strong{font-size:12px}.calendar-day small,.calendar-shift,.calendar-leave{font-size:10px}.calendar-date-choice{width:14px;height:14px}.calendar-weekday{font-size:11px;padding:6px 2px}}
+@media(max-width:575.98px){.employee-calendar-with-attendance{min-width:490px}}

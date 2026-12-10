@@ -40,6 +40,15 @@ Data Pegawai, aktivasi fitur cabang, dan cabang login. File lama dipertahankan
 jika tidak ada pengganti, dan diganti setelah perubahan database berhasil.
 Hapus sementara mempertahankan dokumen; dokumen tidak dipakai sebagai enrollment wajah.
 
+Untuk memulihkan pegawai, buka tab **Dihapus Sementara** di Employees dan pilih
+**Pulihkan**. Aksi ini mengikuti izin Update Data Pegawai dan akses cabang.
+ID Mesin, kode, riwayat, dan status Aktif/Nonaktif dipertahankan.
+
+Owner dapat memilih **Hapus Permanen** untuk pegawai dalam tab yang sama.
+Pegawai yang masih terkait absensi, log mesin, jadwal shift, izin/cuti, atau
+pemetaan ID lama yang berbeda harus tetap diarsipkan. Penghapusan permanen
+juga membersihkan foto dan dokumen pegawai yang tersimpan.
+
 Sebelum memakai field baru, jalankan hanya migration berikut:
 
 ```sh

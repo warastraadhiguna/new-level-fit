@@ -1,9 +1,7 @@
 <?php
 namespace Tests\Feature;
 
-use App\Services\FaceEnrollmentService;
-use Illuminate\Support\Facades\{DB,Http,Log,Route};
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\{DB,Log,Route};
 use Tests\TestCase;
 
 class OperationalInformationPrivacyTest extends TestCase
@@ -49,14 +47,4 @@ class OperationalInformationPrivacyTest extends TestCase
         $view=$this->view('admin.revenue-report.index',$data)->assertSee('Revenue Report')->assertDontSee('POS is disabled')->assertDontSee('value="pos"',false);
     }
 
-    public function test_enrollment_does_not_forward_service_errors_but_keeps_safe_photo_guidance(): void
-    {
-        Http::fake(['*'=>Http::sequence()->push(['success'=>false,'message'=>'SQLSTATE /private/model.onnx password=secret'],503)->push(['success'=>false,'code'=>'face_blurry','message'=>'private diagnostic'],422)]);
-        try { app(FaceEnrollmentService::class)->enroll('photo');$this->fail('Expected validation error'); }
-        catch (ValidationException $e) {
-            $text=json_encode($e->errors());$this->assertStringNotContainsString('SQLSTATE',$text);$this->assertStringNotContainsString('password',$text);
-        }
-        try { app(FaceEnrollmentService::class)->enroll('photo');$this->fail('Expected validation error'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('Foto buram',$e->errors()['photo'][0]); }
-    }
 }

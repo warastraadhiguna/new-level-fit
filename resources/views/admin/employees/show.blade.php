@@ -10,7 +10,8 @@
             </div>
             <div class="col-md-9"><dl class="row">
                 @foreach([
-                    'Kode'=>$employee->employee_code,'Nama'=>$employee->full_name,
+                    'Kode Pegawai'=>$employee->employee_code,'Nama'=>$employee->full_name,
+                    'ID Mesin (User ID X606-S)'=>$employee->id,
                     'Tanggal lahir'=>$employee->born ? $employee->born->format('d M Y') : '-',
                     'Jabatan'=>optional($positionCategories->get($employee->position_category))->name ?? ($employee->position_category ?: '-'),
                     'Telepon'=>$employee->phone ?: '-',
@@ -22,10 +23,6 @@
                 ] as $label=>$value)<dt class="col-sm-4">{{ $label }}</dt><dd class="col-sm-8" style="white-space:pre-wrap">{{ $value }}</dd>@endforeach
             </dl>
             @if($employee->ktp_photo_path)<a class="btn btn-outline-secondary mb-3" href="{{ route('employees.photo',[$employee->id,'ktp']) }}" target="_blank" rel="noopener">Lihat Foto KTP</a>@endif
-            @if($employee->is_active && app(\App\Support\RoleFeatureAccess::class)->allowsRoute(Auth::user(),'face-enrollment.index'))
-                <div class="border-top pt-3"><h5>Pendaftaran Wajah</h5><p>Daftarkan atau kelola contoh wajah {{ $employee->full_name }} untuk absensi.</p>
-                <a class="btn btn-primary" href="{{ route('face-enrollment.index',['employee_id'=>$employee->id]) }}">Pendaftaran Wajah</a></div>
-            @endif
             </div>
         </div>
     </div></div>

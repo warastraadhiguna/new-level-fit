@@ -5,7 +5,7 @@ Update (ubah/restore), dan Delete (hapus) per fitur dan role. Read wajib aktif
 sebelum aksi lain. Owner tetap tidak dapat dikunci. Semua role, termasuk PT,
 HRD, dan Finance, dapat diberi izin. Aksi yang tidak didukung fitur tidak
 ditawarkan: Approval hanya Read/Update,
-Revenue/Dashboard/laporan/Export Tip-Tap hanya Read, enrollment/check-in/pembayaran
+Revenue/Dashboard/laporan/Export Tip-Tap hanya Read, check-in/pembayaran
 hanya Create/Read/Delete. Create pada Check-in mencatat masuk maupun keluar.
 
 Selain modul lama, ada pengaturan terpisah untuk Approval Membership, Approval PT,
@@ -72,7 +72,7 @@ izin kembali menutup akses URL dan operasi.
 
 Secret Branch Store, visibilitas Revenue, dan penyembunyian CS POS saat POS mati
 tetap berlaku. Sel Revenue yang tidak diizinkan cabang diberi keterangan jelas,
-bukan tanda tanya. Pengaturan akses role, perangkat absensi, pemilihan akun Owner,
+bukan tanda tanya. Pengaturan akses role, pemilihan akun Owner,
 dan unduh Excel tetap mengikuti pembatasan khusus masing-masing. Pemberian izin
 Staff tidak menjadikan penerimanya Owner. Fitur yang tidak punya operasi tulis
 (seperti laporan) tetap hanya menyediakan Read.

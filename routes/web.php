@@ -356,8 +356,8 @@ Auth::routes();
 
 // Route::get('/home', [App\Http\Controllers\HomeController::class, 'index'])->name('home');
 
-// Face enrollment shares profiles with Face Attendance in level-fit.
-Route::middleware(['auth', 'admin', \App\Http\Middleware\EnsureEmployeeManagementAccess::class, \App\Http\Middleware\EnsureFaceEnrollmentEnabled::class])->group(function () {
+// Employee management and attendance are enabled per branch.
+Route::middleware(['auth', 'admin', \App\Http\Middleware\EnsureEmployeeManagementAccess::class, \App\Http\Middleware\EnsureEmployeeAttendanceEnabled::class])->group(function () {
     Route::get('employee-shifts', [\App\Http\Controllers\EmployeeAttendanceController::class,'templates'])->name('employee-shifts.index');
     Route::resource('employee-positions', \App\Http\Controllers\EmployeePositionCategoryController::class)->only(['index','store','update','destroy']);
     Route::post('employee-shifts', [\App\Http\Controllers\EmployeeAttendanceController::class,'storeTemplate'])->name('employee-shifts.store');
@@ -374,19 +374,12 @@ Route::middleware(['auth', 'admin', \App\Http\Middleware\EnsureEmployeeManagemen
     Route::put('employee-leaves/{id}', [\App\Http\Controllers\EmployeeAttendanceController::class,'reviewLeave'])->name('employee-leaves.update');
     Route::get('employee-attendance', [\App\Http\Controllers\EmployeeAttendanceController::class,'report'])->name('employee-attendance.report');
     Route::get('employee-attendance/export', [\App\Http\Controllers\EmployeeAttendanceController::class,'report'])->name('employee-attendance.report.export');
+    Route::get('employee-attendance/device-logs', [\App\Http\Controllers\EmployeeAttendanceController::class,'deviceLogs'])->name('employee-attendance.device-logs');
     Route::delete('employee-attendance/{employee}/{date}', [\App\Http\Controllers\EmployeeAttendanceController::class,'destroyAttendance'])->name('employee-attendance.destroy');
     Route::resource('employees', \App\Http\Controllers\EmployeeController::class)->only(['index','store','show','edit','update','destroy']);
+    Route::post('employees/{id}/restore', [\App\Http\Controllers\EmployeeController::class,'restore'])->whereNumber('id')->name('employees.restore');
+    Route::delete('employees/{id}/force-delete', [\App\Http\Controllers\EmployeeController::class,'forceDelete'])->whereNumber('id')->name('employees.force-delete');
     Route::get('employees/{id}/photos/{kind}', [\App\Http\Controllers\EmployeeController::class,'photo'])->where('kind','photo|ktp')->name('employees.photo');
-    Route::get('/enroll', [\App\Http\Controllers\FaceEnrollmentController::class, 'index'])->name('face-enrollment.index');
-    Route::get('/enroll/samples', [\App\Http\Controllers\FaceEnrollmentController::class, 'samples'])->name('face-enrollment.samples');
-    Route::delete('/enroll/samples/{sample}', [\App\Http\Controllers\FaceEnrollmentController::class, 'destroySample'])->name('face-enrollment.samples.destroy');
-    Route::post('/enroll', [\App\Http\Controllers\FaceEnrollmentController::class, 'store'])->middleware('throttle:20,1')->name('face-enrollment.store');
-});
-
-Route::middleware(['auth','admin'])->group(function () {
-    Route::get('/attendance-device', [\App\Http\Controllers\AttendanceDeviceController::class,'index'])->name('attendance-device.index');
-    Route::post('/attendance-device/pair', [\App\Http\Controllers\AttendanceDeviceController::class,'pair'])->middleware('throttle:10,1')->name('attendance-device.pair');
-    Route::post('/attendance-device/revoke', [\App\Http\Controllers\AttendanceDeviceController::class,'revoke'])->name('attendance-device.revoke');
 });
 
 Route::get('/hrd', [\App\Http\Controllers\HrdAccountController::class,'home'])->middleware(['auth','admin'])->name('hrd.home');

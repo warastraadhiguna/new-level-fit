@@ -57,6 +57,128 @@ class EmployeeManagementTest extends TestCase
         $this->delete('/employees/'.$other->id)->assertNotFound();
         $this->assertNull($other->fresh()->deleted_at);
     }
+
+    public function test_deleted_employee_can_be_restored_with_same_machine_id_and_status(): void
+    {
+        $employee=Employee::create(array_merge($this->payload(),['branch_store_id'=>1,'is_active'=>false]));
+        $employee->delete();
+        $archive=route('employees.index',['tab'=>'deleted']);
+        $restore=route('employees.restore',$employee->id);
+
+        $this->actingAs($this->actor())->get('/employees')->assertOk()->assertDontSee($employee->full_name);
+        $this->get($archive.'&search='.$employee->employee_code)->assertOk()
+            ->assertSee($employee->full_name)->assertSee('ID Mesin')->assertSee($restore,false);
+        $this->post($restore)->assertRedirect($archive);
+        $this->assertDatabaseHas('employees',[
+            'id'=>$employee->id,'employee_code'=>$employee->employee_code,'is_active'=>false,'deleted_at'=>null,
+        ]);
+        $this->get('/employees')->assertOk()->assertSee($employee->full_name);
+        $this->get($archive)->assertOk()->assertDontSee($employee->full_name);
+        $this->post($restore)->assertNotFound();
+    }
+
+    public function test_recovery_requires_update_permission_and_respects_branch_access(): void
+    {
+        $foreign=Employee::create($this->payload()+['branch_store_id'=>2]);
+        $foreign->delete();
+        $own=Employee::create(['employee_code'=>'OWN','full_name'=>'Archived Here','branch_store_id'=>1]);
+        $own->delete();
+        $archive=route('employees.index',['tab'=>'deleted']);
+        $restore=route('employees.restore',$own->id);
+
+        $this->actingAs($this->actor())->get($archive)->assertOk()
+            ->assertSee($own->full_name)->assertDontSee($foreign->full_name);
+        $this->post(route('employees.restore',$foreign->id))->assertNotFound();
+
+        require_once database_path('migrations/2026_11_10_000001_create_role_feature_permissions.php');
+        (new \CreateRoleFeaturePermissions)->up();
+        require_once database_path('migrations/2026_11_13_000003_add_crud_to_role_feature_permissions.php');
+        (new \AddCrudToRoleFeaturePermissions)->up();
+        DB::table('role_feature_permissions')->insert([
+            'branch_store_id'=>1,'role'=>'HRD','feature_key'=>'employees','is_allowed'=>1,'can_read'=>1,'can_update'=>0,
+        ]);
+        $this->actingAs($this->actor('HRD'))->get($archive)->assertOk()
+            ->assertSee($own->full_name)->assertDontSee($restore,false);
+        $this->post($restore)->assertForbidden();
+        $this->assertTrue(Employee::withTrashed()->findOrFail($own->id)->trashed());
+    }
+
+    public function test_only_owner_can_permanently_delete_an_archived_employee_in_scope(): void
+    {
+        Storage::fake('local');
+        $photo='employees/photo/permanent-delete.jpg';
+        $ktp='employees/ktp_photo/permanent-delete.jpg';
+        Storage::disk('local')->put($photo,'photo');
+        Storage::disk('local')->put($ktp,'ktp');
+        $employee=Employee::create($this->payload()+['branch_store_id'=>1,'photo_path'=>$photo,'ktp_photo_path'=>$ktp]);
+        $foreign=Employee::create(['employee_code'=>'FOREIGN','full_name'=>'Foreign Employee','branch_store_id'=>2]);
+        $foreign->delete();
+        $archive=route('employees.index',['tab'=>'deleted']);
+        $delete=route('employees.force-delete',$employee->id);
+
+        $this->actingAs($this->actor())->delete($delete)->assertNotFound();
+        $employee->delete();
+        $this->delete(route('employees.force-delete',$foreign->id))->assertNotFound();
+        $this->actingAs($this->actor('ADMIN'))->get($archive)->assertOk()->assertDontSee('Hapus Permanen');
+        $this->delete($delete)->assertForbidden();
+        Storage::disk('local')->assertExists($photo);
+
+        DB::table('face_attendance_employees')->insert([
+            'source_employee_id'=>$employee->id,'employee_code'=>$employee->employee_code,'name'=>$employee->full_name,'department'=>'CS',
+        ]);
+        $this->actingAs($this->actor())->get($archive)->assertOk()->assertSee('Hapus Permanen');
+        $this->delete($delete)->assertRedirect($archive)->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('employees',['id'=>$employee->id]);
+        $this->assertDatabaseMissing('face_attendance_employees',['source_employee_id'=>$employee->id]);
+        $this->assertDatabaseHas('employees',['id'=>$foreign->id]);
+        Storage::disk('local')->assertMissing($photo);
+        Storage::disk('local')->assertMissing($ktp);
+    }
+
+    public function test_permanent_deletion_preserves_employees_linked_to_attendance_history(): void
+    {
+        Schema::create('face_attendance_records',function (Blueprint $table) {
+            $table->id();$table->unsignedBigInteger('employee_id');
+        });
+        (require database_path('migrations/2026_11_14_000001_create_employee_attendance_management.php'))->up();
+        (require database_path('migrations/2026_12_07_000001_create_adms_attendance_tables.php'))->up();
+        $actor=$this->actor();
+        $this->actingAs($actor);
+
+        foreach (['attendance','punch','legacy','shift','leave'] as $kind) {
+            $employee=Employee::create(['employee_code'=>$kind,'full_name'=>$kind,'branch_store_id'=>1]);
+            $employee->delete();
+            if ($kind==='attendance') {
+                $profile=DB::table('face_attendance_employees')->insertGetId([
+                    'source_employee_id'=>$employee->id,'employee_code'=>$kind,'name'=>$kind,'department'=>'CS',
+                ]);
+                DB::table('face_attendance_records')->insert(['employee_id'=>$profile]);
+            } elseif (in_array($kind,['punch','legacy'])) {
+                $pin=$kind==='punch' ? '00'.$employee->id : '99';
+                DB::table('adms_punches')->insert([
+                    'device_id'=>1,'pin'=>$pin,'punched_at'=>'2026-12-08 12:00:00','punch_state'=>0,
+                ]);
+                if ($kind==='legacy') {
+                    DB::table('adms_employee_links')->insert(['device_id'=>1,'pin'=>$pin,'employee_id'=>$employee->id]);
+                }
+            } elseif ($kind==='shift') {
+                DB::table('employee_shift_schedules')->insert([
+                    'employee_id'=>$employee->id,'branch_store_id'=>2,'work_date'=>'2026-12-08','shift_name'=>'Pagi','created_by'=>$actor->id,
+                ]);
+            } else {
+                DB::table('employee_attendance_leaves')->insert([
+                    'employee_id'=>$employee->id,'branch_store_id'=>1,'type'=>'izin','start_date'=>'2026-12-08',
+                    'end_date'=>'2026-12-08','reason'=>'Test leave','status'=>'cancelled','created_by'=>$actor->id,
+                ]);
+            }
+            $this->deleteJson(route('employees.force-delete',$employee->id))->assertStatus(422)->assertJsonValidationErrors('employee');
+            $this->assertTrue(Employee::withTrashed()->findOrFail($employee->id)->trashed());
+        }
+        $this->assertDatabaseCount('face_attendance_records',1);
+        $this->assertDatabaseCount('adms_punches',2);
+        $this->assertDatabaseCount('employee_shift_schedules',1);
+        $this->assertDatabaseCount('employee_attendance_leaves',1);
+    }
     public function test_mobile_employees_can_be_managed_across_branches_without_changing_home_branch(): void
     {
         $mobile=Employee::create($this->payload()+['branch_store_id'=>1,'all_branch'=>true]);
@@ -66,13 +188,13 @@ class EmployeeManagementTest extends TestCase
         $this->get('/employees?search=not-found')->assertOk()->assertDontSee('Pegawai baru');
         $this->get('/employees/'.$mobile->id.'/edit')->assertOk();
         $this->put('/employees/'.$mobile->id,$this->payload()+['all_branch'=>1,'branch_store_id'=>2])->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame(1,$mobile->fresh()->branch_store_id);
+        $this->assertSame(1,(int)$mobile->fresh()->branch_store_id);
         $this->put('/employees/'.$mobile->id,$this->payload()+['all_branch'=>0])->assertRedirect()->assertSessionHasNoErrors();
         $this->get('/employees/'.$mobile->id.'/edit')->assertNotFound();
         $this->delete('/employees/'.$fixed->id)->assertNotFound();
         $this->assertFalse($fixed->fresh()->all_branch);
         $this->assertFalse($mobile->fresh()->all_branch);
-        $this->assertSame(1,$mobile->fresh()->branch_store_id);
+        $this->assertSame(1,(int)$mobile->fresh()->branch_store_id);
     }
 
     public function test_mobile_flag_is_validated_and_migration_keeps_existing_employees_local(): void
@@ -99,10 +221,13 @@ class EmployeeManagementTest extends TestCase
     }
     public function test_validates_unique_employee_code_and_filters_search(): void
     {
-        Employee::create($this->payload()+['branch_store_id'=>1]);
+        $employee=Employee::create($this->payload()+['branch_store_id'=>1]);
         $this->actingAs($this->actor())->postJson('/employees',$this->payload())->assertStatus(422)->assertJsonValidationErrors('employee_code');
         $this->postJson('/employees',['employee_code'=>'X','is_active'=>1])->assertStatus(422)->assertJsonValidationErrors('full_name');
         $this->get('/employees?search=EMP001&per_page=50')->assertOk()->assertSee('Pegawai baru');
+        $this->get('/employees?search='.str_pad((string)$employee->id,8,'0',STR_PAD_LEFT))
+            ->assertOk()->assertSee('ID Mesin')->assertSee('Pegawai baru');
+        $this->get('/employees/'.$employee->id)->assertOk()->assertSee('ID Mesin (User ID X606-S)');
         $this->get('/employees?search=missing')->assertOk()->assertDontSee('Pegawai baru');
     }
     public function test_failed_create_reopens_add_modal_without_overwriting_edit_fields(): void
@@ -341,32 +466,15 @@ class EmployeeManagementTest extends TestCase
         $this->assertDatabaseCount('users',1);
     }
 
-    public function test_employee_details_show_enrollment_link_and_protect_other_branches(): void
+    public function test_employee_details_keep_schedule_access_and_protect_other_branches(): void
     {
         $employee=Employee::create($this->payload()+['branch_store_id'=>1]);
         $this->actingAs($this->actor())->get('/employees')->assertOk()->assertSee(route('employees.show',$employee->id),false)->assertSee(route('employee-schedules.calendar',$employee->id),false);
-        $this->get('/employees/'.$employee->id)->assertOk()->assertSee('Detail Employee')->assertSee(route('face-enrollment.index',['employee_id'=>$employee->id]),false);
-        $employee->update(['is_active'=>false]);
-        $this->get('/employees/'.$employee->id)->assertOk()->assertDontSee(route('face-enrollment.index',['employee_id'=>$employee->id]),false);
+        $this->get('/employees/'.$employee->id)->assertOk()->assertSee('Detail Employee')->assertDontSee('Pendaftaran Wajah');
         $employee->update(['branch_store_id'=>2,'is_active'=>true]);
         $this->get('/employees/'.$employee->id)->assertNotFound();
         $employee->update(['all_branch'=>true]);
         $this->get('/employees/'.$employee->id)->assertOk();
-    }
-
-    public function test_face_registration_status_follows_current_samples_and_model(): void
-    {
-        Employee::create($this->payload()+['branch_store_id'=>1]);
-        $this->actingAs($this->actor())->get('/employees')->assertOk()->assertSee('Status belum tersedia')->assertDontSee('Sudah terdaftar');
-        require_once database_path('migrations/2026_11_04_000002_create_face_attendance_samples.php');(new \CreateFaceAttendanceSamples)->up();
-        $profile=DB::table('face_attendance_employees')->insertGetId(['source_employee_id'=>Employee::first()->id,'employee_code'=>'EMP-1','name'=>'Pegawai baru','department'=>'CS']);
-        $this->get('/employees')->assertOk()->assertSee('Belum terdaftar')->assertDontSee('Sudah terdaftar');
-        DB::table('face_attendance_samples')->insert(['face_profile_id'=>$profile,'slot'=>1,'pose'=>'front','face_model'=>'old-model','face_embedding'=>json_encode(array_fill(0,128,0.1))]);
-        $this->get('/employees')->assertOk()->assertSee('Perlu daftar ulang')->assertDontSee('Sudah terdaftar');
-        DB::table('face_attendance_samples')->update(['face_model'=>config('face.model')]);
-        $this->get('/employees')->assertOk()->assertSee('Sudah terdaftar')->assertSee('1 contoh aktif')->assertDontSee('Belum terdaftar');
-        DB::table('face_attendance_samples')->delete();
-        $this->get('/employees')->assertOk()->assertSee('Belum terdaftar')->assertDontSee('Sudah terdaftar');
     }
 
     private function positionMigration()

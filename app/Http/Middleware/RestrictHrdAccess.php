@@ -12,12 +12,11 @@ class RestrictHrdAccess
         if ($access->hasExplicitRouteGrant($request->user(),$request->route())) return $next($request);
         if ($route==='dashboard' && $request->isMethod('GET')) return redirect()->route('hrd.home');
         $feature=$access->featureForRoute($request->route());
-        if (in_array($feature,['employees','enrollment','revenue','tip_tap_transfer','attendance_shifts','attendance_positions','attendance_schedules','attendance_leaves','attendance_reports'],true) && $access->allows($request->user(),$feature)) return $next($request);
+        if (in_array($feature,['employees','revenue','tip_tap_transfer','attendance_shifts','attendance_positions','attendance_schedules','attendance_leaves','attendance_reports'],true) && $access->allows($request->user(),$feature)) return $next($request);
         abort_unless(in_array($route,[
             'hrd.home','login','logout',
             'employees.index','employees.store','employees.edit','employees.update','employees.destroy',
-            'face-enrollment.index','face-enrollment.store','face-enrollment.samples','face-enrollment.samples.destroy',
-        ],true),403,'Akun HRD hanya memiliki akses ke pengelolaan pegawai dan pendaftaran wajah.');
+        ],true),403,'Akun HRD tidak memiliki akses ke halaman ini.');
         return $next($request);
     }
 }

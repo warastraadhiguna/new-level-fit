@@ -1,10 +1,7 @@
 <?php
 return [
     'attendance_timezone' => env('ATTENDANCE_TIMEZONE', 'Asia/Jakarta'),
-    'attendance_url' => env('FACE_ATTENDANCE_URL', 'http://localhost:8000/activate'),
-    'url' => env('FACE_SERVICE_URL', 'http://127.0.0.1:8001'),
-    'timeout' => (int) env('FACE_SERVICE_TIMEOUT', 30),
-    'model' => 'opencv-sface-2021dec',
-    'recognition_threshold' => (float) env('FACE_RECOGNITION_THRESHOLD', 0.45),
-    'database' => env('FACE_DB_DATABASE', 'level-fit'),
+    'adms_bridge_token' => env('ADMS_BRIDGE_TOKEN'),
+    'adms_bridge_serial' => env('ADMS_BRIDGE_SERIAL'),
+    'adms_device_tokens' => json_decode((string) env('ADMS_DEVICE_TOKENS', '{}'), true),
 ];

@@ -1,5 +1,7 @@
 # Beberapa contoh wajah per pegawai
 
+> Arsip sistem kamera lama. Untuk integrasi mesin absensi saat ini, lihat [ADMS-ATTENDANCE.md](ADMS-ATTENDANCE.md).
+
 Staff → Pendaftaran Wajah (Owner/Admin, cabang login, fitur wajah aktif) kini
 menambahkan contoh, bukan mengganti enrollment. Panduan 3 contoh: depan, sedikit
 kiri, sedikit kanan. Label posisi dipilih operator; sistem tidak mengklaim bahwa

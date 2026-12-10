@@ -3,7 +3,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Employee;
 use App\Models\EmployeePositionCategory;
+use App\Services\AdmsAttendance;
 use App\Services\EmployeeAttendanceReport;
+use App\Services\EmployeeShiftAttendance;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -94,14 +96,14 @@ class EmployeeAttendanceController extends Controller
             'templates'=>$this->db()->table('employee_shift_templates')->where('branch_store_id',$this->branch($r))->where('is_active',true)->orderBy('name')->get(),
             'schedules'=>$query->orderBy('work_date')->orderBy('e.full_name')->paginate(50)->withQueryString()]);
     }
-    public function storeSchedules(Request $r)
+    public function storeSchedules(Request $r, EmployeeShiftAttendance $attendance)
     {
         $data=$r->validate(['employee_ids'=>'required|array|min:1|max:300','employee_ids.*'=>'required|integer|distinct',
             'start_date'=>'required|date_format:Y-m-d','end_date'=>'required|date_format:Y-m-d|after_or_equal:start_date',
             'weekdays'=>'required|array|min:1','weekdays.*'=>'integer|between:1,7','template_id'=>'nullable|integer',
             'is_day_off'=>'required|boolean','note'=>'nullable|string|max:2000']);
         if (Carbon::parse($data['start_date'])->diffInDays(Carbon::parse($data['end_date']))>92) $this->fail('Rentang jadwal maksimal 93 hari.');
-        $this->db()->transaction(function() use($r,$data) {
+        $this->db()->transaction(function() use($r,$data,$attendance) {
             $template=null;
             if (!$data['is_day_off']) {
                 $template=$this->db()->table('employee_shift_templates')->where('id',$data['template_id'] ?? 0)->where('branch_store_id',$this->branch($r))->where('is_active',true)->lockForUpdate()->first();
@@ -113,18 +115,23 @@ class EmployeeAttendanceController extends Controller
                 for ($day=Carbon::parse($data['start_date']);$day->lte(Carbon::parse($data['end_date']));$day->addDay()) {
                     if (!in_array($day->isoWeekday(),$data['weekdays'])) continue;
                     $date=$day->toDateString();
-                    $existing=$this->db()->table('employee_shift_schedules')->where('employee_id',$id)->where('work_date',$date)->first();
-                    if ($existing) $this->fail('Sudah ada jadwal pegawai pada '.$date.'. Hapus jadwal lama terlebih dahulu jika ingin menggantinya.');
-                    if ($this->hasRecords($id,$date,$date)) $this->fail('Jadwal tidak dapat ditambahkan setelah pegawai absen pada '.$date.'.');
+                    $existing=$this->db()->table('employee_shift_schedules')->where('employee_id',$id)->where('work_date',$date)->lockForUpdate()->first();
+                    if ($existing) $this->fail('Sudah ada jadwal pegawai pada '.$date.'. Gunakan Ganti Shift dari daftar jadwal.');
+                    $records=$attendance->records($id,$date);
+                    $attendance->validate($records,(bool)$data['is_day_off'],$this->branch($r),false,$date);
                     $start=$template ? Carbon::parse($date.' '.$template->start_time) : null;
                     $end=$template ? Carbon::parse($date.' '.$template->end_time) : null;
                     if ($start && $end->lte($start)) $end->addDay();
                     if ($start && $this->db()->table('employee_shift_schedules')->where('employee_id',$id)->where('is_day_off',false)
                         ->where('starts_at','<',$end)->where('ends_at','>',$start)->exists()) $this->fail('Jam shift bertabrakan dengan jadwal lain.');
-                    $this->db()->table('employee_shift_schedules')->insert(['employee_id'=>$id,'branch_store_id'=>$this->branch($r),'work_date'=>$date,
-                        'template_id'=>$template->id ?? null,'shift_name'=>$template->name ?? 'Libur','starts_at'=>$start,'ends_at'=>$end,
+                    $schedule=['employee_id'=>$id,'branch_store_id'=>$this->branch($r),'work_date'=>$date,
+                        'template_id'=>$template->id ?? null,'shift_name'=>$template->name ?? 'Libur',
+                        'starts_at'=>$start ? $start->toDateTimeString() : null,'ends_at'=>$end ? $end->toDateTimeString() : null,
                         'grace_minutes'=>$template->grace_minutes ?? 0,'is_day_off'=>(bool)$data['is_day_off'],'note'=>$data['note'] ?? null,
-                        'created_by'=>$r->user()->id,'created_at'=>now(),'updated_at'=>now()]);$count++;
+                        'created_by'=>$r->user()->id,'created_at'=>now(),'updated_at'=>now()];
+                    $scheduleId=$this->db()->table('employee_shift_schedules')->insertGetId($schedule);
+                    $attendance->apply($records,$scheduleId,$schedule);
+                    $count++;
                 }
             }
             if (!$count) $this->fail('Tidak ada tanggal yang cocok dengan hari pilihan.');
@@ -132,12 +139,12 @@ class EmployeeAttendanceController extends Controller
         return redirect()->route('employee-schedules.index',['from'=>$data['start_date'],'to'=>$data['end_date']])
             ->with('message','Jadwal pegawai berhasil ditambahkan.');
     }
-    public function destroySchedule(Request $r, int $id)
+    public function destroySchedule(Request $r, int $id, EmployeeShiftAttendance $attendance)
     {
-        $this->db()->transaction(function() use($r,$id) {
+        $this->db()->transaction(function() use($r,$id,$attendance) {
             $schedule=$this->db()->table('employee_shift_schedules')->where('branch_store_id',$this->branch($r))->where('id',$id)->first();abort_unless($schedule,404);
             $this->lockEmployee($r,$schedule->employee_id,false);
-            if ($this->hasRecords($schedule->employee_id,$schedule->work_date,$schedule->work_date)) $this->fail('Jadwal sudah memiliki absensi dan tidak dapat dihapus.');
+            if ($attendance->records($schedule->employee_id,$schedule->work_date)->isNotEmpty()) $this->fail('Jadwal sudah memiliki absensi. Gunakan Ganti Shift untuk mengoreksinya.');
             $this->db()->table('employee_shift_schedules')->where('id',$id)->delete();
         });
         return back()->with('message','Jadwal dihapus.');
@@ -210,6 +217,50 @@ class EmployeeAttendanceController extends Controller
         $r->validate(['page'=>'nullable|integer|min:1']);$page=(int)$r->input('page',1);
         $paginator=new \Illuminate\Pagination\LengthAwarePaginator(array_slice($rows,($page-1)*50,50),count($rows),50,$page,['path'=>$r->url(),'query'=>$r->query()]);
         return $this->page('report',compact('from','to','employees','summary')+['rows'=>$paginator]);
+    }
+
+    public function deviceLogs(Request $request)
+    {
+        $branch = $this->branch($request);
+        $request->validate([
+            'date' => 'nullable|date_format:Y-m-d',
+            'pin' => ['nullable', 'regex:/\A[0-9]{1,32}\z/'],
+        ]);
+        $date = $request->input('date') ?? Carbon::today(config('face.attendance_timezone'))->toDateString();
+        $pin = $request->input('pin');
+        $db = $this->db();
+        $schema = $db->getSchemaBuilder();
+        $logs = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 25);
+
+        if ($schema->hasTable('adms_punches') && $schema->hasTable('adms_devices')) {
+            $logs = $db->table('adms_punches as p')
+                ->join('adms_devices as d', 'd.id', '=', 'p.device_id')
+                ->leftJoin('face_attendance_records as r', 'r.id', '=', 'p.attendance_id')
+                ->leftJoin('face_attendance_employees as f', 'f.id', '=', 'r.employee_id')
+                ->where('d.branch_store_id', $branch)
+                ->whereBetween('p.punched_at', [$date.' 00:00:00', $date.' 23:59:59'])
+                ->when($pin !== null, function ($query) use ($pin) { $query->where('p.pin', $pin); })
+                ->orderByDesc('p.punched_at')->orderByDesc('p.id')
+                ->paginate(25, ['p.pin', 'p.punched_at', 'p.punch_state', 'p.result', 'd.serial', 'f.name as recorded_name'])
+                ->appends(['date' => $date, 'pin' => $pin]);
+
+            $employeeIds = $logs->getCollection()->map(function ($log) {
+                return AdmsAttendance::employeeIdFromPin($log->pin);
+            })->filter()->unique()->values();
+            $employees = Employee::availableInBranch($branch)->withTrashed()
+                ->whereIn('id', $employeeIds)->get(['id', 'full_name', 'is_active', 'deleted_at'])->keyBy('id');
+            foreach ($logs as $log) {
+                $employee = $log->result === 'employee_id_conflict'
+                    ? null
+                    : $employees->get(AdmsAttendance::employeeIdFromPin($log->pin));
+                $log->full_name = $log->recorded_name ?? ($employee->full_name ?? null);
+                $log->employee_status = $employee && !$log->recorded_name
+                    ? ($employee->trashed() ? 'Dihapus sementara' : (!$employee->is_active ? 'Nonaktif' : null))
+                    : null;
+            }
+        }
+
+        return $this->page('device-logs', compact('logs', 'date', 'pin') + ['title' => 'Log Mesin ADMS']);
     }
 
     public function destroyAttendance(Request $r, int $employee, string $date)

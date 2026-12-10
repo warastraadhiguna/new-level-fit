@@ -7,7 +7,23 @@
 <p>Pilih pegawai, tanggal, hari, dan shift. Satu pegawai hanya boleh memiliki satu jadwal per tanggal.</p>
 @if($errors->any() && old('_schedule_form'))<div class="alert alert-danger">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif
 <div class="row g-3">
-<div class="col-md-4"><label>Pegawai (bisa pilih beberapa)</label><select id="shiftEmployees" name="employee_ids[]" multiple size="7" required class="form-control">@foreach($employees as $employee)<option value="{{ $employee->id }}" {{ in_array($employee->id,old('employee_ids',[])) ? 'selected':'' }}>{{ $employee->full_name }} · {{ $employee->employee_code }}{{ $employee->all_branch ? ' · Mobile':'' }}</option>@endforeach</select><div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-sm btn-outline-primary" onclick="Array.from(document.getElementById('shiftEmployees').options).forEach(option=>option.selected=true)">Pilih semua</button><button type="button" class="btn btn-sm btn-outline-secondary" onclick="Array.from(document.getElementById('shiftEmployees').options).forEach(option=>option.selected=false)">Kosongkan</button></div><small>Gunakan Ctrl/Cmd untuk memilih beberapa pegawai.</small></div>
+<div class="col-md-4">
+    <label class="form-label" for="shiftEmployees">Pegawai (bisa pilih beberapa)</label>
+    <select id="shiftEmployees" name="employee_ids[]" multiple size="7" required class="form-control"
+        data-live-search="true" data-live-search-normalize="true" data-live-search-placeholder="Cari nama atau kode pegawai"
+        data-none-selected-text="Pilih pegawai" data-none-results-text="Pegawai tidak ditemukan"
+        data-selected-text-format="count > 1" data-count-selected-text="{0} pegawai dipilih" data-width="100%">
+        @foreach($employees as $employee)
+            <option value="{{ $employee->id }}" {{ in_array($employee->id,old('employee_ids',[])) ? 'selected' : '' }}>
+                {{ $employee->full_name }} · {{ $employee->employee_code }}{{ $employee->all_branch ? ' · Mobile' : '' }}
+            </option>
+        @endforeach
+    </select>
+    <div class="d-flex flex-wrap gap-2 mt-2">
+        <button type="button" class="btn btn-sm btn-outline-primary" data-shift-select="all">Pilih semua</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-shift-select="none">Kosongkan</button>
+    </div>
+</div>
 <div class="col-md-8"><div class="row g-3">
 <div class="col-md-6"><label>Tanggal mulai</label><input type="date" name="start_date" class="form-control" required value="{{ old('start_date',$from) }}"></div>
 <div class="col-md-6"><label>Tanggal akhir</label><input type="date" name="end_date" class="form-control" required value="{{ old('end_date',$to) }}"></div>
@@ -20,3 +36,20 @@
 <div class="modal-footer"><button type="submit" class="btn btn-primary">Simpan Jadwal</button><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button></div>
 </form>
 </div></div></div>
+<script>
+    document.getElementById('createSchedule').querySelectorAll('[data-shift-select]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            const employees = document.getElementById('shiftEmployees');
+            const values = button.dataset.shiftSelect === 'all'
+                ? Array.from(employees.options, option => option.value)
+                : [];
+
+            if (window.jQuery && typeof window.jQuery.fn.selectpicker === 'function') {
+                window.jQuery(employees).selectpicker('val', values);
+            } else {
+                Array.from(employees.options).forEach(option => option.selected = values.includes(option.value));
+                employees.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        });
+    });
+</script>

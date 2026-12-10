@@ -77,9 +77,8 @@ class FinanceAccessTest extends TestCase
     public function test_finance_cannot_modify_transactions_staff_devices_or_access_employee_features(): void
     {
         $this->actingAs($this->actor());
-        foreach(['/member','/staff','/employees','/enroll','/secret-branch-store','/attendance-device','/hrd','/hrd-accounts','/finance-accounts','/tip-tap-transfer','/pos'] as $url) $this->get($url)->assertForbidden();
+        foreach(['/member','/staff','/employees','/secret-branch-store','/hrd','/hrd-accounts','/finance-accounts','/tip-tap-transfer','/pos'] as $url) $this->get($url)->assertForbidden();
         $this->post('/member-payment',[])->assertForbidden();
-        $this->post('/attendance-device/pair',['label'=>'HP'])->assertForbidden();
         $this->put('/administrator-branch-update',['branch_store_id'=>2])->assertForbidden();
         $this->post('/finance-accounts',$this->payload())->assertForbidden();
     }

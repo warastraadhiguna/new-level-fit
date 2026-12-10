@@ -15,20 +15,17 @@ class EmployeeCalendarService
     {
         return Employee::availableInBranch((int)$user->branch_store_id)->where('is_active',true)->lockForUpdate()->findOrFail($id);
     }
-    private function checkDates(int $employee, array $dates): void
+    private function checkActiveLeaves(int $employee, array $dates): void
     {
-        $used=$this->db()->table('face_attendance_records as r')->join('face_attendance_employees as f','f.id','=','r.employee_id')
-            ->where('f.source_employee_id',$employee)->whereIn('r.attendance_date',$dates)->exists();
-        if ($used) $this->fail('Tanggal pilihan sudah memiliki absensi. Jadwal/izin tidak dapat diubah.');
         foreach ($dates as $date) {
             if ($this->db()->table('employee_attendance_leaves')->where('employee_id',$employee)->whereIn('status',['pending','approved'])
                 ->where('start_date','<=',$date)->where('end_date','>=',$date)->exists()) $this->fail('Tanggal '.$date.' sudah memiliki pengajuan izin/cuti aktif.');
         }
     }
 
-    public function schedule($user, int $employee, array $data): void
+    public function schedule($user, int $employee, array $data, EmployeeShiftAttendance $attendance): void
     {
-        $this->db()->transaction(function() use($user,$employee,$data) {
+        $this->db()->transaction(function() use($user,$employee,$data,$attendance) {
             $template=null;
             if ($data['operation']==='shift') {
                 $template=$this->db()->table('employee_shift_templates')->where('branch_store_id',$user->branch_store_id)
@@ -36,34 +33,54 @@ class EmployeeCalendarService
                 if (!$template) $this->fail('Pilih template shift aktif di cabang login.');
             }
             $this->employee($user,$employee);
-            $this->checkDates($employee,$data['dates']);
-            $existing=$this->db()->table('employee_shift_schedules')->where('employee_id',$employee)->whereIn('work_date',$data['dates'])->lockForUpdate()->get();
+            $this->checkActiveLeaves($employee,$data['dates']);
+            $existing=$this->db()->table('employee_shift_schedules')->where('employee_id',$employee)->whereIn('work_date',$data['dates'])->lockForUpdate()->get()->keyBy('work_date');
             if ($existing->contains(fn($s)=>(int)$s->branch_store_id!==(int)$user->branch_store_id)) $this->fail('Ada jadwal dari cabang lain pada tanggal pilihan.');
             if ($existing->isNotEmpty() && !app(RoleFeatureAccess::class)->allowsRoute($user,'employee-schedules.destroy')) {
                 $this->fail('Mengganti jadwal yang sudah ada memerlukan izin Delete pada Jadwal Shift Pegawai.');
             }
-            // The whole selection is replaced atomically; unrelated dates stay untouched.
-            $this->db()->table('employee_shift_schedules')->whereIn('id',$existing->pluck('id'))->delete();
+            // Exclude original versions of the selected shifts until each has been updated.
+            $remainingIds=$existing->pluck('id','work_date');
             $dates=$data['dates'];sort($dates);
             foreach ($dates as $date) {
+                $old=$existing->get($date);
+                $records=$attendance->records($employee,$date);
+                $attendance->validate($records,$data['operation']==='libur',(int)$user->branch_store_id,$old!==null,$date);
                 $start=$template ? Carbon::parse($date.' '.$template->start_time) : null;
                 $end=$template ? Carbon::parse($date.' '.$template->end_time) : null;
                 if ($start && $end->lte($start)) $end->addDay();
                 if ($start && $this->db()->table('employee_shift_schedules')->where('employee_id',$employee)->where('is_day_off',false)
+                    ->whereNotIn('id',$remainingIds->values())
                     ->where('starts_at','<',$end)->where('ends_at','>',$start)->exists()) $this->fail('Shift pada '.$date.' bertabrakan dengan jadwal lain.');
-                $this->db()->table('employee_shift_schedules')->insert([
-                    'employee_id'=>$employee,'branch_store_id'=>$user->branch_store_id,'work_date'=>$date,'template_id'=>$template->id ?? null,
-                    'shift_name'=>$template->name ?? 'Libur','starts_at'=>$start,'ends_at'=>$end,'grace_minutes'=>$template->grace_minutes ?? 0,
-                    'is_day_off'=>$data['operation']==='libur','note'=>$data['note'] ?? null,'created_by'=>$user->id,'created_at'=>now(),'updated_at'=>now(),
-                ]);
+                $schedule=[
+                    'template_id'=>$template->id ?? null,'shift_name'=>$template->name ?? 'Libur',
+                    'starts_at'=>$start ? $start->toDateTimeString() : null,'ends_at'=>$end ? $end->toDateTimeString() : null,
+                    'grace_minutes'=>$template->grace_minutes ?? 0,'is_day_off'=>$data['operation']==='libur',
+                    'note'=>$data['note'] ?? null,'updated_at'=>now(),
+                ];
+                $schedules=$this->db()->table('employee_shift_schedules');
+                if ($old) {
+                    $scheduleId=$old->id;
+                    $schedules->where('id',$scheduleId)->update($schedule);
+                    $remainingIds->forget($date);
+                } else {
+                    $scheduleId=$schedules->insertGetId($schedule+[
+                        'employee_id'=>$employee,'branch_store_id'=>$user->branch_store_id,'work_date'=>$date,'created_by'=>$user->id,'created_at'=>now(),
+                    ]);
+                }
+                $attendance->apply($records,$scheduleId,$schedule);
             }
         });
     }
 
-    public function leave($user, int $employee, array $data): void
+    public function leave($user, int $employee, array $data, EmployeeShiftAttendance $attendance): void
     {
-        $this->db()->transaction(function() use($user,$employee,$data) {
-            $this->employee($user,$employee);$this->checkDates($employee,$data['dates']);
+        $this->db()->transaction(function() use($user,$employee,$data,$attendance) {
+            $this->employee($user,$employee);
+            $this->checkActiveLeaves($employee,$data['dates']);
+            foreach ($data['dates'] as $date) {
+                if ($attendance->records($employee,$date)->isNotEmpty()) $this->fail('Tanggal '.$date.' sudah memiliki absensi. Izin/cuti tidak dapat diajukan.');
+            }
             if ($this->db()->table('employee_shift_schedules')->where('employee_id',$employee)->whereIn('work_date',$data['dates'])
                 ->where('branch_store_id','<>',$user->branch_store_id)->exists()) $this->fail('Ada jadwal cabang lain pada tanggal pilihan. Ajukan dari cabang jadwal tersebut.');
             // Group consecutive selected days only; unchecked days are never included.

@@ -38,7 +38,6 @@ class RoleFeatureAccess
             'attendance_schedules'=>['label'=>'Jadwal Shift Pegawai','roles'=>['ADMIN','HRD'],'defaults'=>['ADMIN','HRD']],
             'attendance_leaves'=>['label'=>'Izin & Cuti Pegawai (Update: persetujuan)','roles'=>['ADMIN','HRD'],'defaults'=>['ADMIN','HRD']],
             'attendance_reports'=>['label'=>'Rekap Kehadiran Pegawai','roles'=>['ADMIN','HRD'],'defaults'=>['ADMIN','HRD']],
-            'enrollment'=>['label'=>'Pendaftaran Wajah','roles'=>['ADMIN','HRD','FINANCE'],'defaults'=>['ADMIN','HRD']],
             'pos_sales'=>['label'=>'POS Kasir & Penjualan','roles'=>['ADMIN','CS','CSPOS'],'defaults'=>['ADMIN','CS','CSPOS']],
             'pos_inventory'=>['label'=>'POS Produk, Pembelian & Stok','roles'=>['ADMIN'],'defaults'=>['ADMIN']],
             'revenue'=>['label'=>'Laporan Revenue','roles'=>array_keys(self::roles()),'defaults'=>array_merge($withPt,['FINANCE'])],
@@ -72,7 +71,6 @@ class RoleFeatureAccess
             'pos_sales'=>'pos_inventory_enabled',
             'pos_inventory'=>'pos_inventory_enabled',
             'employees'=>'face_enrollment_enabled',
-            'enrollment'=>'face_enrollment_enabled',
             'attendance_shifts'=>'face_enrollment_enabled',
             'attendance_positions'=>'face_enrollment_enabled',
             'attendance_schedules'=>'face_enrollment_enabled',
@@ -133,7 +131,7 @@ class RoleFeatureAccess
         if ($feature==='attendance_schedules') return ['create','read','delete'];
         if ($feature==='attendance_leaves') return ['create','read','update'];
         if ($feature==='pos_sales') return ['create','read'];
-        if (in_array($feature,['enrollment','membership_checkin','pt_checkin','membership_payments','pt_payments'],true)) return ['create','read','delete'];
+        if (in_array($feature,['membership_checkin','pt_checkin','membership_payments','pt_payments'],true)) return ['create','read','delete'];
         return array_keys(self::actions());
     }
 
@@ -254,7 +252,7 @@ class RoleFeatureAccess
             'membership_checkin'=>['member-check-in.*'],
             'pt_checkin'=>['trainer-session-check-in.*','PTSecondCheckIn','LGTCheckIn','LGTSecondCheckIn'],
             'tip_tap_transfer'=>['tip-tap-transfer.*'],
-            'enrollment'=>['face-enrollment.*'], 'employees'=>['employees.*'],
+            'employees'=>['employees.*'],
             'staff'=>['staff.*','old-staff','hrd-accounts.*','finance-accounts.*','administrator.*','administrator-*','restore-administrator','customer-service.*','customer-service-*','restore-customer-service','customer-service-pos.*','fitness-consultant.*','fitness-consultant-*','restore-fitness-consultant','personal-trainer.*','personal-trainer-force-delete','restore-personal-trainer','class-instructor.*','class-instructor-*','restore-class-instructor','pt-leader.*','physiotherapy.*','cetak-staff-pdf'],
             'revenue'=>['revenue-report.*'],
             'reports'=>['report-*','*-report','*-report-*','lo-report','ptReportExcel'],
@@ -273,7 +271,7 @@ class RoleFeatureAccess
         ];
         foreach($patterns as $feature=>$matches) if (Str::is($matches,$name)) return ['membership_actions'=>'membership','pt_actions'=>'pt'][$feature] ?? $feature;
         // Login, logout, role home pages, and fixed Owner tools are not configurable.
-        if (in_array($name,['login','logout','hrd.home','finance.home'],true) || Str::is(['attendance-device.*','role-feature-access.*'],$name)) return null;
+        if (in_array($name,['login','logout','hrd.home','finance.home'],true) || Str::is('role-feature-access.*',$name)) return null;
         if ($route->uri()==='filter-data') return 'membership';
         return in_array('admin',$route->middleware(),true) ? 'other' : null;
     }

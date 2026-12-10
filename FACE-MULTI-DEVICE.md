@@ -1,5 +1,7 @@
 # Beberapa perangkat absensi per cabang
 
+> Arsip aktivasi perangkat lama. Untuk integrasi mesin absensi saat ini, lihat [ADMS-ATTENDANCE.md](ADMS-ATTENDANCE.md).
+
 Owner dapat membuat kode untuk setiap perangkat. Tiap kode membuat baris perangkat
 sendiri, berlaku 5 menit dan hanya bisa ditebus sekali. Perangkat yang sudah aktif
 tidak kehilangan akses saat perangkat lain diaktifkan. Cabut akses berdasarkan ID
