@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class TrainerSessionCheckInController extends Controller
 {
@@ -83,6 +84,11 @@ class TrainerSessionCheckInController extends Controller
             return;
         }
 
+        $member = Member::where('card_number', $request->card_number)->first(['id', 'full_name']);
+        if ($member) {
+            $this->ensurePtSessionNotCompletedToday($member, now()->tz('Asia/Jakarta'));
+        }
+
         $trainerSession = TrainerSession::checkInPT($request->card_number);
 
         if (!empty($trainerSession) && isset($trainerSession[0])) {
@@ -129,10 +135,7 @@ class TrainerSessionCheckInController extends Controller
         $startDate      = $trainerSession[0]->start_date;
         $expiredDate    = $trainerSession[0]->expired_date;
 
-        $message = $this->processTrainerSessionCheckInRequest(
-            $trainerSession[0]->id,
-            $trainerSession[0]->trainer_id
-        );
+        $message = $this->processTrainerSessionCheckInRequest($trainerSession[0]);
         $message = $this->appendPaymentDeadlineNotice($message, $deadlineStatus);
 
         return view('admin.trainer-session-check-in.member_details')->with([
@@ -157,6 +160,18 @@ class TrainerSessionCheckInController extends Controller
 
     public function secondStore($id)
     {
+        $session = TrainerSession::whereKey($id)
+            ->where('branch_store_id', Auth::user()->branch_store_id)
+            ->where('is_pt_free', false)
+            ->whereHas('trainerPackages', function ($query) {
+                $query->withTrashed()->whereNull('status');
+            })
+            ->with('members:id,full_name')
+            ->first(['id', 'member_id']);
+        if ($session && $session->members) {
+            $this->ensurePtSessionNotCompletedToday($session->members, now()->tz('Asia/Jakarta'));
+        }
+
         $trainerSession = TrainerSession::checkInPT("", $id);
 
         if (!$trainerSession || sizeof($trainerSession) == 0) {
@@ -187,8 +202,6 @@ class TrainerSessionCheckInController extends Controller
             }
         }
 
-        $member = Member::find($trainerSession[0]->member_id);
-
         $memberPhoto    = $trainerSession[0]->photos;
         $memberName     = $trainerSession[0]->member_name;
         $nickName       = $trainerSession[0]->nickname;
@@ -206,29 +219,7 @@ class TrainerSessionCheckInController extends Controller
         $expiredDate    = $trainerSession[0]->expired_date;
 
 
-        $message = "";
-        if ($trainerSession[0]->current_check_in_trainer_sessions_id && !$trainerSession[0]->check_out_time) {
-            $checkInPT = CheckInTrainerSession::find($trainerSession[0]->current_check_in_trainer_sessions_id);
-            $checkInPT->update([
-                'check_out_time' => now()->tz('Asia/Jakarta'),
-            ]);
-            $member->update([
-                "id_code_count" => $member->id_code_count++
-            ]);
-            $message = 'PT Checked Out Successfully';
-        } else {
-            $data = [
-                'trainer_session_id'    => $trainerSession[0]->id,
-                'branch_store_id'       => Auth::user()->branch_store_id,
-                'check_in_time'         => now()->tz('Asia/Jakarta'),
-                'pt_id'                 => $trainerSession[0]->trainer_id,
-                'user_id'               => Auth::user()->id,
-            ];
-
-            CheckInTrainerSession::create($this->trainerSessionCheckInPayload($data));
-            $message = 'PT Checked In Successfully';
-        }
-
+        $message = $this->processTrainerSessionCheckInRequest($trainerSession[0]);
         $message = $this->appendPaymentDeadlineNotice($message, $deadlineStatus);
 
         return view('admin.trainer-session-check-in.member_details')->with([
@@ -478,33 +469,27 @@ class TrainerSessionCheckInController extends Controller
         return $model->where($where)->exists();
     }
 
-    private function processTrainerSessionCheckInRequest(int $trainerSessionId, ?int $ptId): string
+    private function processTrainerSessionCheckInRequest(object $trainerSession): string
     {
-        return DB::transaction(function () use ($trainerSessionId, $ptId) {
-            DB::table('trainer_sessions')
-                ->where('id', $trainerSessionId)
+        return DB::transaction(function () use ($trainerSession) {
+            // Serialize scans for the member even when staff select different PT packages.
+            $member = Member::whereKey($trainerSession->member_id)
                 ->lockForUpdate()
-                ->first();
+                ->firstOrFail(['id', 'full_name']);
+            $session = TrainerSession::whereKey($trainerSession->id)
+                ->where('member_id', $member->id)
+                ->lockForUpdate()
+                ->firstOrFail(['id']);
 
             $now = now()->tz('Asia/Jakarta');
-            $latestCheckIn = CheckInTrainerSession::where('trainer_session_id', $trainerSessionId)
+            $this->ensurePtSessionNotCompletedToday($member, $now, true);
+
+            $latestCheckIn = CheckInTrainerSession::where('trainer_session_id', $session->id)
                 ->latest('id')
                 ->lockForUpdate()
                 ->first();
 
-            if (!$latestCheckIn) {
-                CheckInTrainerSession::create($this->trainerSessionCheckInPayload([
-                    'trainer_session_id' => $trainerSessionId,
-                    'branch_store_id' => Auth::user()->branch_store_id,
-                    'check_in_time' => $now,
-                    'pt_id' => $ptId,
-                    'user_id' => Auth::user()->id,
-                ]));
-
-                return 'Trainer Session Checked In Successfully';
-            }
-
-            if (!$latestCheckIn->check_out_time) {
+            if ($latestCheckIn && !$latestCheckIn->check_out_time) {
                 if ($this->isDuplicateTrainerSessionScan($latestCheckIn->check_in_time, $now)) {
                     return 'Duplicate scan ignored';
                 }
@@ -516,20 +501,60 @@ class TrainerSessionCheckInController extends Controller
                 return 'Trainer Session Checked Out Successfully';
             }
 
-            if ($this->isDuplicateTrainerSessionScan($latestCheckIn->check_out_time, $now)) {
+            if ($latestCheckIn && $this->isDuplicateTrainerSessionScan($latestCheckIn->check_out_time, $now)) {
                 return 'Duplicate scan ignored';
             }
 
+            $otherOpenCheckIn = $this->regularPtCheckIns($member->id)
+                ->where('cits.trainer_session_id', '!=', $session->id)
+                ->whereNull('cits.check_out_time')
+                ->where('cits.check_in_time', '>=', $now->copy()->startOfDay())
+                ->where('cits.check_in_time', '<', $now->copy()->startOfDay()->addDay())
+                ->lockForUpdate()
+                ->first(['cits.id']);
+            if ($otherOpenCheckIn) {
+                throw ValidationException::withMessages([
+                    'pt_session' => $member->full_name . ' masih check-in di paket PT lain. Selesaikan sesi tersebut terlebih dahulu.',
+                ]);
+            }
+
             CheckInTrainerSession::create($this->trainerSessionCheckInPayload([
-                'trainer_session_id' => $trainerSessionId,
+                'trainer_session_id' => $session->id,
                 'branch_store_id' => Auth::user()->branch_store_id,
                 'check_in_time' => $now,
-                'pt_id' => $ptId,
+                'pt_id' => $trainerSession->trainer_id,
                 'user_id' => Auth::user()->id,
             ]));
 
             return 'Trainer Session Checked In Successfully';
         });
+    }
+
+    private function ensurePtSessionNotCompletedToday(Member $member, Carbon $now, bool $lock = false): void
+    {
+        $completed = $this->regularPtCheckIns($member->id)
+            ->where('cits.check_out_time', '>=', $now->copy()->startOfDay())
+            ->where('cits.check_out_time', '<', $now->copy()->startOfDay()->addDay())
+            ->when($lock, function ($query) {
+                $query->lockForUpdate();
+            })
+            ->first(['cits.id']);
+
+        if ($completed) {
+            throw ValidationException::withMessages([
+                'pt_session' => $member->full_name . ' sudah melakukan PT Session hari ini.',
+            ]);
+        }
+    }
+
+    private function regularPtCheckIns(int $memberId)
+    {
+        return DB::table('check_in_trainer_sessions as cits')
+            ->join('trainer_sessions as ts', 'ts.id', '=', 'cits.trainer_session_id')
+            ->join('trainer_packages as tp', 'tp.id', '=', 'ts.trainer_package_id')
+            ->where('ts.member_id', $memberId)
+            ->where('ts.is_pt_free', false)
+            ->whereNull('tp.status');
     }
 
     private function isDuplicateTrainerSessionScan($timestamp, Carbon $referenceTime): bool
@@ -538,7 +563,7 @@ class TrainerSessionCheckInController extends Controller
             return false;
         }
 
-        return Carbon::parse($timestamp)->diffInSeconds($referenceTime) <= self::DUPLICATE_SCAN_WINDOW_SECONDS;
+        return Carbon::parse($timestamp, 'Asia/Jakarta')->diffInSeconds($referenceTime) <= self::DUPLICATE_SCAN_WINDOW_SECONDS;
     }
 
     private function trainerSessionHasUnpaidPayment($trainerSession): bool
