@@ -1,6 +1,6 @@
 # Project tip-tap versi 1
 
-Branch `tip-tap` menyediakan simulasi penghapusan dua tahap. Owner mengelola seluruh proses; Finance dapat import dari master dan memindahkan data ke tempat sampah.
+Branch `tip-tap` menyediakan simulasi penghapusan dua tahap. Owner mengelola seluruh proses; Finance dapat import dari master dan memindahkan data ke tempat sampah. Admin dapat menggunakan **Hapus sementara** pada daftar operasional dan history member, membership, dan PT, termasuk PT Free.
 
 ## Akun Finance
 
@@ -18,7 +18,7 @@ Laporan omzet demo (ringkasan, detail, dan Excel) memakai tanggal pembuatan memb
 
 1. Di Member List, pilih **Hapus sementara** untuk member beserta seluruh history.
 2. Di Membership History atau PT History seorang member, pilih **Hapus sementara** pada registrasi yang diinginkan. Member dan registrasi lainnya tetap ada.
-3. Buka menu **Tip-Tap / Tempat Sampah** untuk **Restore** atau **Hapus permanen**. Penghapusan permanen memerlukan teks `HAPUS PERMANEN` dan konfirmasi.
+3. Owner membuka menu **Tip-Tap / Tempat Sampah** untuk **Restore** atau **Hapus permanen**. Penghapusan permanen memerlukan teks `HAPUS PERMANEN` dan konfirmasi.
 
 ### Mengambil data baru dari branch master
 

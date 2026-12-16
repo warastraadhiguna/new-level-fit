@@ -40,7 +40,7 @@ class TipTapService
 
     public function trash(User $actor, string $kind, int $id, ?int $memberId = null): void
     {
-        abort_unless($actor->canManageTipTap(), 403, 'Tip-Tap hanya untuk Owner dan Finance.');
+        abort_unless($actor->canTrashTipTap(), 403, 'Hapus sementara Tip-Tap hanya untuk Owner, Admin, dan Finance.');
         abort_unless(isset(self::ROOTS[$kind]), 404);
 
         DB::transaction(function () use ($kind, $id, $memberId) {

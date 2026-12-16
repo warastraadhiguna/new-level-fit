@@ -179,7 +179,7 @@
                                         @endif
                                         <a href="{{ route('trainer-session.show', $item->id) }}"
                                             class="btn light btn-info btn-xs mb-1 btn-block">Detail</a>
-                                        @if (Auth::user()->isOwner())
+                                        @if (Auth::user()->isAdmin())
                                             <form onsubmit="return confirm('Hapus sementara data beserta history dan omzet terkait? Data dapat direstore dari Tempat Sampah Tip-Tap.')" action="{{ route('trainer-session.destroy', $item->id) }}" method="POST">
                                                 @method('delete')
                                                 @csrf

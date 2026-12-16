@@ -16,9 +16,16 @@ class TipTapController extends Controller
     public function __construct()
     {
         $this->middleware(function ($request, $next) {
-            abort_unless($request->user() && $request->user()->canManageTipTap(), 403);
-            if (in_array(optional($request->route())->getName(), ['tip-tap.restore', 'tip-tap.purge', 'tip-tap.purge-all'], true)) {
-                abort_unless($request->user()->isOwner(), 403);
+            $user = $request->user();
+            $route = optional($request->route())->getName();
+
+            if ($route === 'tip-tap.trash') {
+                abort_unless($user && $user->canTrashTipTap(), 403);
+            } else {
+                abort_unless($user && $user->canManageTipTap(), 403);
+                if (in_array($route, ['tip-tap.restore', 'tip-tap.purge', 'tip-tap.purge-all'], true)) {
+                    abort_unless($user->isOwner(), 403);
+                }
             }
             return $next($request);
         });

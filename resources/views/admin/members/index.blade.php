@@ -190,7 +190,7 @@
                                                     @endif
                                                 </li>
                                                 @endunless
-                                                @if (Auth::user()->canManageTipTap())
+                                                @if (Auth::user()->canTrashTipTap())
                                                     <li>
                                                         <form onsubmit="return confirm('Hapus sementara data beserta history dan omzet terkait? Data dapat direstore dari Tempat Sampah Tip-Tap.')" action="{{ route('member.destroy', array_merge([$item->id], request()->only(['per_page', 'search', 'sort', 'direction', 'page']))) }}" method="POST">
                                                             @method('delete')

@@ -58,7 +58,7 @@
                                                     class="btn light btn-primary btn-xs btn-block mb-1">Appointment Schedule</a> --}}
                                             <a href="{{ route('members.edit', $item->id) }}"
                                                 class="btn light btn-warning btn-xs btn-block mb-1">Edit</a>
-                                            @if (Auth::user()->isOwner())
+                                            @if (Auth::user()->isAdmin())
                                                 <form onsubmit="return confirm('Hapus sementara data beserta history dan omzet terkait? Data dapat direstore dari Tempat Sampah Tip-Tap.')" action="{{ route('member.destroy', $item->id) }}" method="POST">
                                                     @method('delete')
                                                     @csrf

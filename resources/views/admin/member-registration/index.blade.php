@@ -441,7 +441,7 @@
                                                         class="btn light btn-dark btn-xs mb-1 btn-block">Renewal</a>
                                                 </li>
                                                 <li>
-                                                    @if (Auth::user()->isOwner())
+                                                    @if (Auth::user()->isAdmin())
                                                         <form onsubmit="return confirm('Hapus sementara data beserta history dan omzet terkait? Data dapat direstore dari Tempat Sampah Tip-Tap.')" action="{{ route('member-active.destroy', $item->id) }}"
                                                             method="POST">
                                                             @method('delete')

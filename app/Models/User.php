@@ -86,6 +86,11 @@ class User extends Authenticatable
         return $this->isOwner() || $this->isFinance();
     }
 
+    public function canTrashTipTap(): bool
+    {
+        return $this->isAdmin() || $this->isFinance();
+    }
+
     public function hasApplicationAccess($applicationCode)
     {
         if ($this->isOwner()) {

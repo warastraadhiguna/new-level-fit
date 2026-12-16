@@ -246,7 +246,6 @@ class PtFreeController extends Controller
 
     public function destroy($id)
     {
-        abort_unless(auth()->user()->isOwner(), 403);
         $trainerSession = $this->findBranchSession($id);
         app(\App\Services\TipTapService::class)->trash(auth()->user(), 'pt', (int) $trainerSession->id);
         return back()->with('success', 'PT Free dipindahkan ke Tempat Sampah Tip-Tap.');

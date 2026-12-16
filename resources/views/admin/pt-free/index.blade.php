@@ -154,7 +154,7 @@
                                                 <li><a href="{{ route('pt-free.show', $item->id) }}" class="btn light btn-info btn-xs mb-1 btn-block">Detail</a></li>
                                                 @if (Auth::user()->isAdmin())
                                                     <li>
-                                                        @if (Auth::user()->isOwner())
+                                                        @if (Auth::user()->isAdmin())
                                                             <form onsubmit="return confirm('Hapus sementara data beserta history dan omzet terkait? Data dapat direstore dari Tempat Sampah Tip-Tap.')" action="{{ route('pt-free.destroy', $item->id) }}" method="POST">
                                                                 @csrf
                                                                 @method('DELETE')

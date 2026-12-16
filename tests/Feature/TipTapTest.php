@@ -69,6 +69,11 @@ class TipTapTest extends TestCase
             $table->string('status')->nullable();
             $table->string('package_name')->default('Demo');
         });
+        Schema::create('branch_stores', function (Blueprint $table) {
+            $table->increments('id');
+            $table->boolean('pt_free_enabled');
+        });
+        DB::table('branch_stores')->insert(['id' => 1, 'pt_free_enabled' => true]);
         $migration = require database_path('migrations/2026_09_19_000002_create_tip_tap_trash.php');
         $migration->up();
         $rename = require database_path('migrations/2026_09_19_000003_rename_tip_tap_tables.php');
@@ -292,11 +297,62 @@ class TipTapTest extends TestCase
         $this->delete(route('tip-tap.purge', 1))->assertRedirect(route('login'));
     }
 
-    public function test_all_tip_tap_endpoints_and_legacy_delete_routes_reject_non_owner(): void
+    public function test_admin_can_trash_operational_data_but_cannot_manage_the_archive(): void
     {
-        foreach (['ADMIN', 'CS', 'CSPOS', 'FC', 'PT'] as $role) {
+        $admin = new User(['role' => 'ADMIN']);
+        $admin->id = 2;
+        $this->actingAs($admin);
+
+        $this->delete(route('member-active.destroy', 1))->assertRedirect();
+        $this->delete(route('trainer-session.destroy', 1))->assertRedirect();
+        $this->delete(route('tip-tap.trash', [2, 'membership', 2]))->assertRedirect();
+        $this->delete(route('member.destroy', 2))->assertRedirect();
+
+        $this->assertDatabaseMissing('member_registrations', ['id' => 1]);
+        $this->assertDatabaseMissing('trainer_sessions', ['id' => 1]);
+        $this->assertDatabaseMissing('members', ['id' => 2]);
+        $this->assertDatabaseHas('trashes', ['kind' => 'membership', 'original_id' => 1]);
+        $this->assertDatabaseHas('trashes', ['kind' => 'membership', 'original_id' => 2]);
+        $this->assertDatabaseHas('trashes', ['kind' => 'pt', 'original_id' => 1]);
+        $this->assertDatabaseHas('trashes', ['kind' => 'member', 'original_id' => 2]);
+
+        $id = $this->trashId('pt');
+        $this->get(route('tip-tap.index'))->assertForbidden();
+        $this->post(route('tip-tap.import'))->assertForbidden();
+        $this->post(route('tip-tap.restore', $id))->assertForbidden();
+        $this->delete(route('tip-tap.purge', $id), ['confirmation' => 'HAPUS PERMANEN'])->assertForbidden();
+        $this->delete(route('tip-tap.purge-all'), ['confirmation' => 'HAPUS SEMUA PERMANEN'])->assertForbidden();
+        $this->assertDatabaseCount('trashes', 4);
+
+        $this->actingAs($this->owner)->post(route('tip-tap.restore', $id))->assertRedirect();
+        $this->assertDatabaseHas('trainer_sessions', ['id' => 1]);
+    }
+
+    public function test_admin_can_trash_pt_free_from_their_branch(): void
+    {
+        Schema::table('trainer_sessions', function (Blueprint $table) {
+            $table->unsignedInteger('branch_store_id')->nullable();
+            $table->boolean('is_pt_free')->default(false);
+        });
+        DB::table('trainer_sessions')->where('id', 1)->update(['branch_store_id' => 1, 'is_pt_free' => true]);
+        DB::table('trainer_sessions')->where('id', 2)->update(['branch_store_id' => 2, 'is_pt_free' => true]);
+        $admin = new User(['role' => 'ADMIN']);
+        $admin->id = 2;
+        $admin->branch_store_id = 1;
+        $this->actingAs($admin);
+
+        $this->delete(route('pt-free.destroy', 2))->assertNotFound();
+        $this->delete(route('pt-free.destroy', 1))->assertRedirect();
+        $this->assertDatabaseHas('trashes', ['kind' => 'pt', 'original_id' => 1]);
+        $this->assertDatabaseHas('trainer_sessions', ['id' => 2]);
+    }
+
+    public function test_tip_tap_endpoints_and_legacy_delete_routes_reject_other_staff_roles(): void
+    {
+        foreach (['CS', 'CSPOS', 'FC', 'PT'] as $role) {
             $user = new User(['role' => $role]);
             $user->id = 2;
+            $user->branch_store_id = 1;
             $this->actingAs($user);
             $this->delete(route('tip-tap.purge-all'), ['confirmation' => 'HAPUS SEMUA PERMANEN'])->assertForbidden();
             $this->get(route('tip-tap.index'))->assertForbidden();
@@ -308,6 +364,7 @@ class TipTapTest extends TestCase
             $this->delete(route('members.destroy', 1))->assertForbidden();
             $this->delete(route('member-active.destroy', 1))->assertForbidden();
             $this->delete(route('trainer-session.destroy', 1))->assertForbidden();
+            $this->delete(route('pt-free.destroy', 1))->assertForbidden();
         }
         $this->assertDatabaseCount('trashes', 0);
     }
